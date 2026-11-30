@@ -356,3 +356,12 @@ class EngineInitialization:
             "result reached. When the budget runs out the program is interrupted, even inside a long optimizer call: "
             "`from sciel.task import keep` and call keep(result) whenever that best distinct result improves, and the "
             "last kept result is scored instead of a failure.")
+        if self.research_tools is not None and self.research_tools.config['literature'] is not None:
+            from ..research_tools.literature import prompt_block, task_query
+            base = self.task_prompt
+            self.research_tools.lifecycle.literature_query = task_query(task)
+
+            def show_literature():
+                self.task_prompt = base + prompt_block(run_dir)
+            show_literature()
+            self.research_tools.lifecycle.on_literature = show_literature

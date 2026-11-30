@@ -27,6 +27,8 @@ class CellLifecycle:
         self._state = {'schema': SCHEMA, 'affinity': {}, 'methods': {}, 'cards': {}, 'research_state':{}}
         self._shared_evidence_index = None
         self.run_id = None  # Bound by ResearchTools to the frozen run / checkpoint provenance.
+        self.on_literature = None  # Called after a cell's papers are recorded; the engine rebuilds its prompt.
+        self.literature_query = ''  # What the task is about, set by the engine (literature.task_query).
 
     def state(self):
         return {**deepcopy(self._state), 'cells': self.cells.state()}
@@ -64,6 +66,23 @@ class CellLifecycle:
         if type(signals.get('open_claim')) is str:
             names.append('open_claim')
         return names
+
+    def _literature(self, cell, snapshot, claim=None):
+        """With research_tools.literature, a new cell's papers come from the search service and stay with the run."""
+        source = self.config.get('literature')
+        if source is None:
+            return
+        from . import literature
+        query = literature.query_for(self.literature_query, claim)
+        try:
+            papers = literature.search(source['url'], query, source['limit'])
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            self._emit('literature_failed', cell, error=type(error).__name__)
+            return
+        path = literature.record(self.run_dir, cell['id'], query, papers)
+        self._emit('literature', cell, papers=[paper['id'] for paper in papers], path=str(path))
+        if self.on_literature is not None:
+            self.on_literature()
 
     def _literature_due(self, island):
         """With web access, each island's first new cell reads the literature; templates alone never ask it to."""
@@ -121,6 +140,7 @@ class CellLifecycle:
                     summary='Research question opened by a proactive opportunity, without a stagnation claim.')
                 self._emit('cell_created', cell, island_id=snapshot.island,
                     iteration=snapshot.iteration_no + 1, trigger=deepcopy(proactive_trigger))
+                self._literature(cell, snapshot)
                 self._state['affinity'].setdefault(island, []).append(cell['id'])
             # Reuse the latest existing cell, including its private versions and
             # pending work. New population records do not fork proactive cells.
@@ -150,6 +170,7 @@ class CellLifecycle:
                     summary='Research question opened from recorded search stagnation.')
                 self._emit('cell_created', cell, island_id=snapshot.island,
                     iteration=snapshot.iteration_no+1, trigger=deepcopy(signals))
+                self._literature(cell, snapshot, signals.get('open_claim'))
             ids = self._state['affinity'].setdefault(island, [])
             if cell['id'] not in ids:
                 ids.append(cell['id'])

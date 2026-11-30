@@ -442,6 +442,8 @@ Checkpoints bind task, source and execution identities, so changing the engine c
 
 Research tools require `parallel_search`, `candidate_novelty`, `llm.max_retries: 1` and an immutable Docker image;
 `research_tools.container` sets each tool container's CPUs and `/tmp` size (default one CPU and 32 MiB);
+`research_tools.literature: {url, limit}` has each new cell ask a search service (as arxiv-at-home answers) for papers on
+the task, keeps them in the run's `literature/` and shows generators their ids, titles and abstracts;
 see [integration validation](https://github.com/SCiEL-RSI-CPIL/sciel-rsi-framework/blob/main/src/sciel/config_validation.py) and the
 [research-tool configuration](https://github.com/SCiEL-RSI-CPIL/sciel-rsi-framework/blob/main/src/sciel/research_tools/config.py). Learned profiles need external weights
 (`embed_grid_path`, `embed_axis_path` or `embed_niche_path`); missing ones stop startup.

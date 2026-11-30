@@ -46,6 +46,8 @@ DEFAULTS = {
     'network': None,
     # CPUs and /tmp bytes of each tool container; None keeps one CPU and 32 MiB.
     'container': None,
+    # {url, limit}: a search service each new cell asks for papers (research_tools/literature.py); None asks none.
+    'literature': None,
     'jobs': {'enabled': False, 'max_active': 1, 'max_pending': 16,
              'max_cpu_seconds': 3600.0, 'max_wall_seconds': 7200.0},
     'limits': {
@@ -128,6 +130,14 @@ def validate_config(value=None):
             or any(type(v) is not int for v in box.values()) or not 1 <= box.get('cpus', 1) <= 64
             or not 1 << 20 <= box.get('tmpfs_bytes', 1 << 25) <= 1 << 33):
         raise ValueError('research_tools.container must be null or {cpus: 1-64, tmpfs_bytes: 1 MiB to 8 GiB}')
+    source = cfg['literature']
+    if source is not None:
+        if (type(source) is not dict or set(source) - {'url', 'limit'} or type(source.get('url')) is not str
+                or not re.fullmatch(r'https?://\S+', source['url'])):
+            raise ValueError('research_tools.literature must be null or {url: http(s) URL, limit: 1-50}')
+        cfg['literature'] = source = {'limit': 15, **source}
+        if type(source['limit']) is not int or not 1 <= source['limit'] <= 50:
+            raise ValueError('research_tools.literature.limit must be an integer from 1 to 50')
     root = cfg['task_root']
     if root is not None and (type(root) is not str or not root.startswith('/')):
         raise ValueError('research_tools.task_root must be an absolute path or null')

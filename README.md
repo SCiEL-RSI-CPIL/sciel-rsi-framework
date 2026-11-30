@@ -397,6 +397,7 @@ weaker model can inherit what a stronger run learned, and nothing inherited is t
 | Anthropic API | `ANTHROPIC_API_KEY` | Claude models, the default of the zero-config start |
 | Claude Code CLI | `provider: claude_code` | Claude on a subscription; pauses until a usage limit resets |
 | Codex Responses | `provider: codex_responses` | OpenAI models through a Codex login |
+| Mixed | `provider: mixed` | several subscriptions in one run, `llm.providers` lists their configs; each call draws a model, a limited provider sits out until its window resets |
 | Mock | `configs/smoke_mock.yaml` | engine checks without a model |
 
 A local model costs electricity rather than tokens, so a run can afford long full and confirm stages and many research

@@ -47,6 +47,9 @@ def build_llm(cfg: dict):
         from .llm.anthropic_api import AnthropicLLM
         load_env()
         return AnthropicLLM(lcfg)
+    if lcfg.get('provider') == 'mixed':
+        from .llm.mixed import MixedLLM
+        return MixedLLM(lcfg, lambda provider: build_llm({'llm': provider}))
     if lcfg.get('provider') == 'claude_code':
         from .llm.claude_code import ClaudeCodeLLM
         return ClaudeCodeLLM(lcfg)

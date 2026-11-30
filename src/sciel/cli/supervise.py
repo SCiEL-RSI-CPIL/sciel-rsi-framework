@@ -69,11 +69,16 @@ def _owned_backoff(run_dir, seconds):
 
 
 def ensure_credentials(cfg):
-    """File-based Codex auth is read by its adapter immediately before HTTP; the Claude Code CLI holds its own login."""
+    """File-based Codex auth is read by its adapter immediately before HTTP; the Claude Code CLI holds its own login.
+    A mixed provider asks for what each of its providers needs."""
     llm = cfg.get('llm') or {}
     if llm.get('mock'):
         return
     provider = llm.get('provider')
+    if provider == 'mixed':
+        for sub in llm['providers']:
+            ensure_credentials({'llm': sub})
+        return
     if provider == 'claude_code' or (provider == 'codex_responses' and llm.get('codex_auth_file') is not None):
         return
     key_name, label = {'codex_responses': ('CODEX_TOKEN', 'Codex token'),

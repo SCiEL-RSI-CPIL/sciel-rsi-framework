@@ -241,7 +241,8 @@ class EngineInitialization:
         self.reward = RewardBus(cfg.get("reward_w_pop", 1.0), cfg.get("reward_w_isl", 1.0))
         self.intensity = IntensityEstimator()
         self.log = RunLog(os.path.join(run_dir, "sciel_events.jsonl"))
-        if self.heritage is not None:
+        # A resumed run journaled what it inherited when it started; a second record would follow its checkpoint.
+        if self.heritage is not None and not self._existing_run:
             self.log.decision(policy="heritage", action="inherit", **self.heritage.describe())
         from .llm.trace import TracedLLM
         llm = self.llm = TracedLLM(llm, run_dir, self._llm_trace_context, on_response=self._record_llm_accounting)
@@ -311,8 +312,9 @@ class EngineInitialization:
             if self.heritage is not None:
                 from ..culture.methods import import_methods
                 imported = import_methods(self.research_tools, self.heritage.methods, len(self.db.islands))
-                self.log.decision(policy="heritage", action="methods", offered=len(self.heritage.methods),
-                                  imported=imported)
+                if not self._existing_run:
+                    self.log.decision(policy="heritage", action="methods", offered=len(self.heritage.methods),
+                                      imported=imported)
         from ..eval.task_prompt import asset_summary, compose_task_prompt
         self.task_prompt = compose_task_prompt(task, cfg.get("llm", {}).get("system_message"))
         # The contract names the assets in a sentence each; programs that guessed the rest called functions that do

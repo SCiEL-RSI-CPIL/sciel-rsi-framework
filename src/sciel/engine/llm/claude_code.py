@@ -31,7 +31,8 @@ API_ENV = ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL')
 # The CLI reports some API failures only as text. Read as their status or as a lost connection, they become the
 # transient provider failures a supervised run recovers from, instead of unknown errors that stop it.
 API_STATUS = re.compile(r'API Error: (\d{3})\b')
-CONNECTION = re.compile(r'connection error|ECONNRESET|ETIMEDOUT|socket hang up|fetch failed|network error|overloaded',
+CONNECTION = re.compile(r'connection error|ECONNRESET|ETIMEDOUT|timed? ?out|socket hang up|fetch failed|network error|'
+                        r'overloaded',
                         re.I)
 FINISH = {'end_turn': 'stop', 'stop_sequence': 'stop', 'max_tokens': 'length', 'refusal': 'stop'}
 
@@ -116,7 +117,8 @@ class ClaudeCodeLLM:
         schema = validate_response_format(response_format)
         if schema is not None:
             command += ['--json-schema', json.dumps(schema['json_schema']['schema'])]
-        env = {**self._env, 'CLAUDE_CODE_MAX_OUTPUT_TOKENS': str(output_tokens)}
+        env = {**self._env, 'CLAUDE_CODE_MAX_OUTPUT_TOKENS': str(output_tokens),
+               'API_TIMEOUT_MS': str(int(self.timeout * 1000))}
         try:
             with tempfile.TemporaryDirectory(prefix='sciel-claude-') as cwd:
                 done = subprocess.run(command, input=prompt, capture_output=True, text=True, cwd=cwd, env=env,

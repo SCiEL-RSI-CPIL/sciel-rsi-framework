@@ -129,8 +129,9 @@ class MixedLLM:
                 raise
             # A reset further away than the clamp (a weekly window) is not known: wait an hour, then twice as long
             # each time the subscription is still limited, up to a week.
-            clamped = _LIMITED.get(key, (0.0, 0))[1] + 1 if details.get('retry_after_clamped') else 0
-            wait = (min(MAX_RETRY_AFTER_SECONDS * 2 ** (clamped - 1), WEEK) if clamped
+            reset = error.metadata.get('usage_reset_seconds')
+            clamped = _LIMITED.get(key, (0.0, 0))[1] + 1 if details.get('retry_after_clamped') and not reset else 0
+            wait = (min(reset, WEEK) if reset else min(MAX_RETRY_AFTER_SECONDS * 2 ** (clamped - 1), WEEK) if clamped
                     else details.get('retry_after_seconds', LIMIT_WAIT))
             _LIMITED[key] = (time.time() + wait, clamped)
             if not any(self._open(m, live=True) for m in self.models):
@@ -138,5 +139,5 @@ class MixedLLM:
             # Without its retry-after the failure does not pause the run; the next draws skip this subscription.
             failure = LLMError()
             failure._metadata = {k: v for k, v in error.metadata.items()
-                                 if k not in ('retry_after_seconds', 'retry_after_clamped')}
+                                 if k not in ('retry_after_seconds', 'retry_after_clamped', 'usage_reset_seconds')}
             raise failure from None

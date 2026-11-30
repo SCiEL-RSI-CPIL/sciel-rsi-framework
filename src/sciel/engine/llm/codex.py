@@ -100,6 +100,17 @@ def transport_identity(config):
                 'path':cfg['codex_auth_file'], 'api_key_env':cfg['api_key_env']}}
 
 
+def _window_reset(headers):
+    waits = []
+    for window in ('primary', 'secondary'):
+        try:
+            if float(headers.get(f'x-codex-{window}-used-percent')) >= 100:
+                waits.append(float(headers.get(f'x-codex-{window}-reset-after-seconds')))
+        except (TypeError, ValueError):
+            pass
+    return max(waits) if waits else None
+
+
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, msg, headers, newurl):
         return None
@@ -193,6 +204,9 @@ class CodexResponsesLLM:
             error._metadata.update(reason='http_error', cause_type='APIStatusError', http_status=exc.code)
             if exc.code == 429:
                 error._metadata.update(_retry_after(SimpleNamespace(response=SimpleNamespace(headers=exc.headers))))
+                reset = _window_reset(exc.headers)
+                if reset is not None:
+                    error._metadata['usage_reset_seconds'] = reset
             raise error from None
         except _CodexProtocolError as exc:
             raise LLMError(stage='response', reason='malformed_response', cause=exc,

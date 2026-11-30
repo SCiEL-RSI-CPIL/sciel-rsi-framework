@@ -122,6 +122,11 @@ def _identity(engine) -> dict:
         if transport != expected:
             raise IdentityMismatch('Codex provider differs from its configured transport')
         identity['llm_transport'] = deepcopy(transport)
+    elif llm_cfg.get('provider') == 'mixed':
+        from .llm.mixed import transport_identity
+        if transport != transport_identity(llm_cfg):
+            raise IdentityMismatch('mixed provider differs from its configured transport')
+        identity['llm_transport'] = deepcopy(transport)
     elif configured_capabilities or capabilities:
         from .llm.client import validate_model_capabilities
         models = list(getattr(provider, 'models', []))

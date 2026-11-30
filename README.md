@@ -407,7 +407,9 @@ subprocesses with resource limits, which bound resources but do not isolate file
 ## Tasks
 
 The repository holds **140 task packages**; the [Empira arena](https://github.com/SCiEL-RSI-CPIL/empira-rsi-arena)
-holds 2,260 more in 11 fields. Each package defines its candidate interface, evaluator, metrics and limits.
+holds 2,260 more in 11 fields. Each package defines its candidate interface, evaluator, metrics and limits; an
+optional `context.md` (up to 24,000 characters) gives the model the statement, definitions and references the
+1,600-character `task_prompt` cannot hold.
 
 | Family | Packages | What SCiEL improves |
 | --- | --- | --- |

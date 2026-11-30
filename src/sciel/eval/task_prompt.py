@@ -3,6 +3,8 @@
 import os
 
 MAX_TASK_PROMPT_CHARS = 1600
+MAX_TASK_CONTEXT_CHARS = 24000
+CONTEXT_FILE = 'context.md'
 START = 'PUBLIC TASK CONTRACT (candidate interface, not research tool API):\n'
 END = '\nEND PUBLIC TASK CONTRACT'
 EXTRA = '\n\nADDITIONAL RUN INSTRUCTIONS:\n'
@@ -16,6 +18,20 @@ def validate_task_prompt(value):
             or START in value or END in value):
         raise ValueError('task_prompt must be nonempty public text of at most 1600 characters')
     value.encode('utf-8')
+    return value
+
+
+def read_task_context(root):
+    """The task's context.md: what a model needs to read beyond the contract, such as the exact statement,
+    definitions and references. None when the task has none."""
+    path = os.path.join(root, CONTEXT_FILE)
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding='utf-8') as f:
+        value = f.read().strip()
+    if (not value or len(value) > MAX_TASK_CONTEXT_CHARS
+            or any(ord(c) < 32 and not c.isspace() for c in value)):
+        raise ValueError(f'{CONTEXT_FILE} must be nonempty text of at most {MAX_TASK_CONTEXT_CHARS} characters')
     return value
 
 

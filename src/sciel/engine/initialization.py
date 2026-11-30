@@ -324,6 +324,8 @@ class EngineInitialization:
             self.task_prompt += (
                 "\n\nTASK ASSETS: sciel.task.asset(name) loads the module of that name; these are all their public "
                 "names, nothing else exists:\n" + assets)
+        if getattr(task, "context", None):
+            self.task_prompt += "\n\nTASK CONTEXT:\n" + task.context
         req = set(_required_entrypoints(getattr(task, "evaluator_path", None)))
         try:
             req |= set(_internal_contract(_read(self.task.initial_program_path)))

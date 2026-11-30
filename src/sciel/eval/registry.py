@@ -45,6 +45,7 @@ class TaskSpec:
     output_identity: dict | None = None
     # Public objective/interface/measurement rules, never hidden instance data.
     task_prompt: str | None = None
+    context: str | None = None
     paradigms: list = field(default_factory=list)
 
     @property
@@ -67,7 +68,7 @@ def _canonical_yaml_bytes(cfg: dict) -> bytes:
 def compute_task_hash(root: str, cfg: dict) -> str:
     h = hashlib.sha256()
     h.update(_canonical_yaml_bytes(cfg))
-    for rel in ("evaluator.py", "initial_program.py"):
+    for rel in ("evaluator.py", "initial_program.py", "context.md"):
         p = os.path.join(root, rel)
         if os.path.exists(p):
             with open(p, "rb") as f:
@@ -100,7 +101,7 @@ def _paradigms(value) -> list:
 def load_task(root: str) -> TaskSpec:
     from ..evidence.measurement import validate_research_metric
     from .output_identity import validate_output_identity_config
-    from .task_prompt import validate_task_prompt
+    from .task_prompt import read_task_context, validate_task_prompt
     from .sandbox import validate_stage_limits
 
     cfg_path = os.path.join(root, "task.yaml")
@@ -163,6 +164,7 @@ def load_task(root: str) -> TaskSpec:
         research_metric=validate_research_metric(cfg.get("research_metric")),
         output_identity=validate_output_identity_config(cfg.get('output_identity')),
         task_prompt=validate_task_prompt(cfg.get('task_prompt')),
+        context=read_task_context(root),
         paradigms=_paradigms(cfg.get('paradigms', [])),
     )
     _validate_files(spec)

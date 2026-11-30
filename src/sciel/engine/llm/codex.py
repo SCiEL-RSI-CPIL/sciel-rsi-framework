@@ -203,8 +203,9 @@ class CodexResponsesLLM:
             error = LLMError()
             error._metadata.update(reason='http_error', cause_type='APIStatusError', http_status=exc.code)
             if exc.code == 429:
-                error._metadata.update(_retry_after(SimpleNamespace(response=SimpleNamespace(headers=exc.headers))))
                 reset = _window_reset(exc.headers)
+                headers = exc.headers if reset is None or exc.headers.get('retry-after') else {'retry-after': str(reset)}
+                error._metadata.update(_retry_after(SimpleNamespace(response=SimpleNamespace(headers=headers))))
                 if reset is not None:
                     error._metadata['usage_reset_seconds'] = reset
             raise error from None

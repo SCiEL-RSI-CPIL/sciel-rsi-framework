@@ -105,22 +105,24 @@ def validate_tool_entrypoint(code):
         raise _entrypoint_error('run cannot be called with one positional input', functions)
 
 
-def data_executor_factory(data_env, task_root=None, network=None):
-    """Executor factory mounting the directory named by data_env, staging the task's files and, with network, giving
-    tools the logging web proxy; None keeps the default."""
-    if data_env is None and task_root is None and network is None:
+def data_executor_factory(data_env, task_root=None, network=None, container=None):
+    """Executor factory mounting the directory named by data_env, staging the task's files, with network giving
+    tools the logging web proxy and with container their CPUs and /tmp size; None keeps the default."""
+    container = container or {}
+    if data_env is None and task_root is None and network is None and not container:
         return None
     data_dir = os.environ.get(data_env) if data_env is not None else None
     if data_env is not None and not data_dir:
         raise ValueError(f'research_tools.data_env names an unset variable: {data_env}')
-    return lambda image_id: DockerExecutor(image_id, data_dir=data_dir, task_dir=task_root, network=network)
+    return lambda image_id: DockerExecutor(image_id, data_dir=data_dir, task_dir=task_root, network=network,
+                                           **container)
 
 
 def executor_factory_for(config):
     """data_executor_factory from a validated research_tools config."""
     net = config.get('network')
     net = None if net is None else {k: net[k] for k in ('docker_network', 'proxy', 'log_dir')}
-    return data_executor_factory(config.get('data_env'), config.get('task_root'), net)
+    return data_executor_factory(config.get('data_env'), config.get('task_root'), net, config.get('container'))
 
 
 class ToolLibrary:

@@ -441,6 +441,7 @@ Checkpoints bind task, source and execution identities, so changing the engine c
 | `dev` | Tests, schema validation and builds. |
 
 Research tools require `parallel_search`, `candidate_novelty`, `llm.max_retries: 1` and an immutable Docker image;
+`research_tools.container` sets each tool container's CPUs and `/tmp` size (default one CPU and 32 MiB);
 see [integration validation](https://github.com/SCiEL-RSI-CPIL/sciel-rsi-framework/blob/main/src/sciel/config_validation.py) and the
 [research-tool configuration](https://github.com/SCiEL-RSI-CPIL/sciel-rsi-framework/blob/main/src/sciel/research_tools/config.py). Learned profiles need external weights
 (`embed_grid_path`, `embed_axis_path` or `embed_niche_path`); missing ones stop startup.

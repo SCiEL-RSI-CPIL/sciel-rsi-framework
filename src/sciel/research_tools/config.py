@@ -44,6 +44,8 @@ DEFAULTS = {
     # host directory where the proxy writes one JSONL per container, optional 'note': what else is reachable, for the
     # prompt}. None keeps tools offline.
     'network': None,
+    # CPUs and /tmp bytes of each tool container; None keeps one CPU and 32 MiB.
+    'container': None,
     'jobs': {'enabled': False, 'max_active': 1, 'max_pending': 16,
              'max_cpu_seconds': 3600.0, 'max_wall_seconds': 7200.0},
     'limits': {
@@ -121,6 +123,11 @@ def validate_config(value=None):
     data_env = cfg['data_env']
     if data_env is not None and (type(data_env) is not str or not re.fullmatch(r'[A-Z][A-Z0-9_]*', data_env)):
         raise ValueError('research_tools.data_env must be an environment variable name or null')
+    box = cfg['container']
+    if box is not None and (type(box) is not dict or set(box) - {'cpus', 'tmpfs_bytes'}
+            or any(type(v) is not int for v in box.values()) or not 1 <= box.get('cpus', 1) <= 64
+            or not 1 << 20 <= box.get('tmpfs_bytes', 1 << 25) <= 1 << 33):
+        raise ValueError('research_tools.container must be null or {cpus: 1-64, tmpfs_bytes: 1 MiB to 8 GiB}')
     root = cfg['task_root']
     if root is not None and (type(root) is not str or not root.startswith('/')):
         raise ValueError('research_tools.task_root must be an absolute path or null')

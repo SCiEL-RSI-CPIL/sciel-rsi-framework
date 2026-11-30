@@ -271,9 +271,12 @@ class DockerExecutor:
     # these additional bounds; materialization is size-bounded and charged too.
     overhead_wall_bound = 12
 
-    def __init__(self, image_id, *, data_dir=None, task_dir=None, network=None):
+    def __init__(self, image_id, *, data_dir=None, task_dir=None, network=None, cpus=1, tmpfs_bytes=33554432):
         if not isinstance(image_id, str) or _IMAGE.fullmatch(image_id) is None:
             raise ValueError('an immutable sha256 Docker image ID is required')
+        if type(cpus) is not int or not 1 <= cpus <= 64 or type(tmpfs_bytes) is not int or tmpfs_bytes < 1 << 20:
+            raise ValueError('container cpus must be 1 to 64 and tmpfs_bytes at least 1 MiB')
+        self._cpus, self._tmpfs_bytes = cpus, tmpfs_bytes
         self._data_dir, data = _data_record(data_dir) if data_dir is not None else (None, None)
         self._task = _task_files(task_dir) if task_dir is not None else None
         self._library = (_snapshot(Path(__file__).resolve().parents[1], _CANDIDATE_LIBRARY)
@@ -290,7 +293,8 @@ class DockerExecutor:
         self._identity = dict(schema='sciel-method-executor/1', image_id=image_id,
             architecture=parts[2], docker_server=version.stdout.decode().strip(),
             runner_sha256=hashlib.sha256(self._runner).hexdigest(),
-            loader_sha256=hashlib.sha256(self._loader).hexdigest(), policy=deepcopy(POLICY))
+            loader_sha256=hashlib.sha256(self._loader).hexdigest(),
+            policy={**deepcopy(POLICY), 'cpus': cpus, 'tmpfs_bytes': tmpfs_bytes})
         if data is not None:
             self._identity['data'] = data
         # Web access goes only through the proxy on an internal network; the proxy logs every request per container.
@@ -312,13 +316,13 @@ class DockerExecutor:
         container_id, create_attempted = None, False
         limits = request['limits']
         net = 'none' if self._network is None else self._network['docker_network']
-        args = ['create', '--pull=never', '--name', name, '--network=' + net, '--read-only', '--cpus=1',
+        args = ['create', '--pull=never', '--name', name, '--network=' + net, '--read-only', f'--cpus={self._cpus}',
             '--label=sciel.invocation-owner=' + owner,
             '--user=0:0', '--cgroupns=private',
             '--pids-limit=' + str(limits['pids']), '--memory=' + str(limits['memory_bytes']),
             '--memory-swap=' + str(limits['memory_bytes']), '--cap-drop=ALL', '--cap-add=SETUID', '--cap-add=SETGID',
             '--security-opt=no-new-privileges', '--log-driver=none', '--workdir=/tmp',
-            '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=33554432,mode=1777',
+            f'--tmpfs=/tmp:rw,noexec,nosuid,nodev,size={self._tmpfs_bytes},mode=1777',
             '--entrypoint=/usr/local/bin/python']
         for local, target in [('bundle', '/bundle'), ('dependencies', '/dependencies'),
                               ('runtime', '/runtime'), ('request.json', '/request.json')]:

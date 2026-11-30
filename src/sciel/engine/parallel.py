@@ -207,6 +207,11 @@ def _wave(engine, capacity, provider, *, bootstrap=False, seed_only=False, limit
     engine._parallel_io = io
     errors = []
     try:
+        if callable(getattr(original_llm, 'hold', None)):
+            limits_path = transaction.directory / 'limits.json'
+            if not limits_path.exists():
+                durable_json(limits_path, {'limited': original_llm.limited()})
+            original_llm.hold(json.loads(limits_path.read_text())['limited'])
         if portfolio_allocation.enabled(engine.cfg):
             # Bind the allocation choice before any background poll or paid call.
             # Replaying an active transaction must use exactly this baseline/mode.
@@ -402,6 +407,8 @@ def _wave(engine, capacity, provider, *, bootstrap=False, seed_only=False, limit
                               + ': ' + str(error)[:512]) from error
     finally:
         engine.llm = original_llm
+        if callable(getattr(original_llm, 'hold', None)):
+            original_llm.hold(None)
         engine._parallel_io = None
         io.close()
 

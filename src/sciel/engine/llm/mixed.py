@@ -92,9 +92,19 @@ class MixedLLM:
         self.max_tokens = cfg.get('max_tokens', 32000)
         self.temperature = None
         self.transport_identity = transport_identity(cfg)
+        self._held = None
 
-    def _open(self, model: str) -> bool:
-        return _LIMITED.get(self._owner[model][0], (0.0, 0))[0] <= time.time()
+    def limited(self) -> list:
+        return sorted(key for key, _ in self._providers if _LIMITED.get(key, (0.0, 0))[0] > time.time())
+
+    def hold(self, limited: list | None) -> None:
+        self._held = None if limited is None else set(limited)
+
+    def _open(self, model: str, live: bool = False) -> bool:
+        key = self._owner[model][0]
+        if self._held is not None and not live:
+            return key not in self._held
+        return _LIMITED.get(key, (0.0, 0))[0] <= time.time()
 
     @property
     def weights(self) -> list:
@@ -123,7 +133,7 @@ class MixedLLM:
             wait = (min(MAX_RETRY_AFTER_SECONDS * 2 ** (clamped - 1), WEEK) if clamped
                     else details.get('retry_after_seconds', LIMIT_WAIT))
             _LIMITED[key] = (time.time() + wait, clamped)
-            if not any(self._open(m) for m in self.models):
+            if not any(self._open(m, live=True) for m in self.models):
                 raise
             # Without its retry-after the failure does not pause the run; the next draws skip this subscription.
             failure = LLMError()

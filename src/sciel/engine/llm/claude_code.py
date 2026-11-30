@@ -3,8 +3,7 @@
 Each call is one `claude -p` with no tools, no settings, no session and a fixed system prompt, run in an empty
 directory so no project memory enters the prompt. The subscription is used through the CLI login or
 CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`); API keys are removed from its environment so a call never
-bills an API account. A usage limit comes back as HTTP 429 with a retry-after, which pauses the provider; a transient
-failure is made again (errors.retry_transient).
+bills an API account. A usage limit comes back as HTTP 429 with a retry-after, which pauses the provider.
 """
 
 from __future__ import annotations
@@ -22,13 +21,17 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .client import (COST_PROVENANCE_SCHEMA, CLAUDE_CODE_ENDPOINT_SHA256, LLMError, LLMResponse, _tokens,
                      validate_response_format)
-from .errors import retry_transient
 
 SYSTEM = 'Follow the user task and requested output format exactly.'
 EFFORTS = (None, 'low', 'medium', 'high', 'xhigh', 'max')
 LIMIT_WAIT = 900.0
 MONTHS = ('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec')
 API_ENV = ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL')
+# The CLI reports some API failures only as text. Read as their status or as a lost connection, they become the
+# transient provider failures a supervised run recovers from, instead of unknown errors that stop it.
+API_STATUS = re.compile(r'API Error: (\d{3})\b')
+CONNECTION = re.compile(r'connection error|ECONNRESET|ETIMEDOUT|socket hang up|fetch failed|network error|overloaded',
+                        re.I)
 FINISH = {'end_turn': 'stop', 'stop_sequence': 'stop', 'max_tokens': 'length', 'refusal': 'stop'}
 
 
@@ -99,9 +102,6 @@ class ClaudeCodeLLM:
         return rng.choices(self.models, weights=self.weights, k=1)[0]
 
     def generate(self, prompt, model, temperature=None, *, response_format=None, max_tokens=None) -> LLMResponse:
-        return retry_transient(lambda: self._generate(prompt, model, response_format, max_tokens))
-
-    def _generate(self, prompt, model, response_format, max_tokens) -> LLMResponse:
         output_tokens = self.max_tokens if max_tokens is None else max_tokens
         if type(output_tokens) is not int or output_tokens <= 0:
             raise ValueError('max_tokens must be a positive integer or null')
@@ -132,8 +132,13 @@ class ClaudeCodeLLM:
             status = out.get('api_error_status')
             if status == 429 or 'limit' in text.lower():
                 raise LLMError(cause=RateLimitError(429, _reset_seconds(text)))
+            match = API_STATUS.search(text)
+            if type(status) is not int and match:
+                status = int(match.group(1))
             if type(status) is int:
                 raise LLMError(cause=APIStatusError(status))
+            if CONNECTION.search(text):
+                raise LLMError(cause=ConnectionError(text[-500:]))
             raise LLMError(cause=RuntimeError(text[-500:]))
         if schema is not None and out.get('structured_output') is not None:
             text = json.dumps(out['structured_output'])

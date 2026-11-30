@@ -3,7 +3,8 @@
 Each call is one `claude -p` with no tools, no settings, no session and a fixed system prompt, run in an empty
 directory so no project memory enters the prompt. The subscription is used through the CLI login or
 CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`); API keys are removed from its environment so a call never
-bills an API account. A usage limit comes back as HTTP 429 with a retry-after, which pauses the provider.
+bills an API account. A usage limit comes back as HTTP 429 with a retry-after, which pauses the provider; a transient
+failure is made again (errors.retry_transient).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .client import (COST_PROVENANCE_SCHEMA, CLAUDE_CODE_ENDPOINT_SHA256, LLMError, LLMResponse, _tokens,
                      validate_response_format)
+from .errors import retry_transient
 
 SYSTEM = 'Follow the user task and requested output format exactly.'
 EFFORTS = (None, 'low', 'medium', 'high', 'xhigh', 'max')
@@ -97,6 +99,9 @@ class ClaudeCodeLLM:
         return rng.choices(self.models, weights=self.weights, k=1)[0]
 
     def generate(self, prompt, model, temperature=None, *, response_format=None, max_tokens=None) -> LLMResponse:
+        return retry_transient(lambda: self._generate(prompt, model, response_format, max_tokens))
+
+    def _generate(self, prompt, model, response_format, max_tokens) -> LLMResponse:
         output_tokens = self.max_tokens if max_tokens is None else max_tokens
         if type(output_tokens) is not int or output_tokens <= 0:
             raise ValueError('max_tokens must be a positive integer or null')

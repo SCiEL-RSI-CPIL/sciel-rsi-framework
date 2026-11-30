@@ -22,6 +22,7 @@ from .client import (LLMError, LLMResponse, COST_PROVENANCE_SCHEMA, _retry_after
                      _tokens, validate_response_format)
 from .codex_protocol import (ENDPOINT, MAX_BYTES, READ_SIZE, _CodexProtocolError,
                              _ProtocolState)
+from .errors import retry_transient
 
 CONTRACT = 'sciel-codex-responses/6'
 INSTRUCTIONS = 'Follow the user task and requested output format exactly.'
@@ -168,8 +169,12 @@ class CodexResponsesLLM:
             raise RequestNotDispatched('Codex authentication unavailable before HTTP dispatch') from None
 
     def generate(self, prompt, model, temperature=None, *, response_format=None, max_tokens=None):
+        # The subscription is not charged per request: a transient failure is made again, see retry_transient.
+        return retry_transient(lambda: self._generate(prompt, model, temperature, response_format, max_tokens))
+
+    def _generate(self, prompt, model, temperature, response_format, max_tokens):
         body, _, _ = self._body(prompt, model, temperature, response_format=response_format, max_tokens=max_tokens)
-        token = self._credential()  # Fresh file read each HTTP request; never refresh/retry over the network.
+        token = self._credential()  # Fresh file read for each HTTP request; the token is never refreshed here.
         request = Request(ENDPOINT, data=_bytes(body), method='POST', headers={
             'Authorization':'Bearer ' + token, 'Content-Type':'application/json', 'Accept':'text/event-stream'})
         started = monotonic()

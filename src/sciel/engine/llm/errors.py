@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import math
 import re
+import time
 
 from .codex_protocol import validate_codex_protocol
 
@@ -22,6 +23,8 @@ _ERROR_REASONS = frozenset({
     'empty_choices', 'malformed_response',
 })
 MAX_RETRY_AFTER_SECONDS = 3600.0
+TRANSIENT_RETRIES = 3
+TRANSIENT_WAIT_SECONDS = 20.0
 
 
 def _retry_after(cause):
@@ -130,3 +133,26 @@ def llm_error_metadata(error):
             if value.get('retry_after_clamped') is True:
                 result['retry_after_clamped'] = True
     return result
+
+
+def transient(error):
+    """A call that failed for a passing reason: no answer, a cut stream or a server error. A usage limit (429) pauses
+    the provider instead, and a refused request (another 4xx) fails as it is."""
+    details = llm_error_metadata(error)
+    status = details.get('http_status')
+    if status is not None:
+        return status >= 500
+    return details['reason'] in ('timeout', 'connection_error', 'request_failed', 'malformed_response')
+
+
+def retry_transient(call):
+    """Make a subscription call again after a transient failure, up to TRANSIENT_RETRIES times with a growing wait.
+    A subscription is not charged per request, so a repeat costs nothing; without it one cut stream stops a whole
+    parallel wave."""
+    for attempt in range(TRANSIENT_RETRIES + 1):
+        try:
+            return call()
+        except LLMError as error:
+            if attempt == TRANSIENT_RETRIES or not transient(error):
+                raise
+        time.sleep(TRANSIENT_WAIT_SECONDS * (attempt + 1))

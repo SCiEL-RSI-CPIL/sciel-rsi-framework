@@ -22,8 +22,10 @@ from .client import (LLMError, LLMResponse, COST_PROVENANCE_SCHEMA, _retry_after
                      _tokens, validate_response_format)
 from .codex_protocol import (ENDPOINT, MAX_BYTES, READ_SIZE, _CodexProtocolError,
                              _ProtocolState)
+from .effort import check as check_efforts, split as split_effort
 
 CONTRACT = 'sciel-codex-responses/6'
+EFFORTS = ('low', 'medium', 'high', 'xhigh')
 INSTRUCTIONS = 'Follow the user task and requested output format exactly.'
 
 
@@ -61,8 +63,9 @@ def validate_config(value):
     if type(cfg.get('max_tokens', 32000)) is not int or cfg.get('max_tokens', 32000) <= 0:
         raise ValueError('Codex max_tokens must be a positive requested limit')
     effort = cfg.get('reasoning_effort', 'low')
-    if effort not in ('low', 'medium', 'high', 'xhigh'):
+    if effort not in EFFORTS:
         raise ValueError('invalid Codex reasoning_effort')
+    check_efforts(models, EFFORTS)
     instructions = cfg.get('codex_instructions', INSTRUCTIONS)
     if type(instructions) is not str or not instructions.strip() or len(instructions) > 65536:
         raise ValueError('invalid Codex instructions')
@@ -133,9 +136,10 @@ class CodexResponsesLLM:
         if type(sampling) not in (int, float) or not math.isfinite(sampling):
             raise ValueError('invalid requested temperature')
         spec = validate_response_format(response_format)
-        body = {'model':model, 'instructions':self.config['codex_instructions'],
+        base, effort = split_effort(model, self.config['reasoning_effort'])
+        body = {'model':base, 'instructions':self.config['codex_instructions'],
             'input':[{'role':'user','content':[{'type':'input_text','text':prompt}]}],
-            'store':False, 'stream':True, 'reasoning':{'effort':self.config['reasoning_effort']}}
+            'store':False, 'stream':True, 'reasoning':{'effort':effort}}
         if spec is not None:
             body['text'] = {'format':{'type':'json_schema', **spec['json_schema']}}
         _bytes(body)  # Fail before dispatch on invalid Unicode/JSON.
@@ -180,7 +184,7 @@ class CodexResponsesLLM:
                 # SSE protocol and a matching terminal response, not a MIME
                 # header; generic HTML/JSON still cannot pass the parser.
                 parsed = _consume(stream, timeout=self.timeout, started=started, state=state)
-            if parsed[0].get('model') != model:
+            if parsed[0].get('model') != body['model']:
                 raise _CodexProtocolError('model_identity')
         except RequestNotDispatched:
             raise

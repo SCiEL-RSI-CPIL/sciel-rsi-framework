@@ -4,6 +4,9 @@ The engine draws a model for every call from the combined weights and journals t
 run learns which backbone helps where. A usage limit on one subscription takes its models out of the draw until the
 limit resets: the limited call still fails and its wave is recovered as usual, but without a retry-after, so the run
 goes on with the other subscriptions instead of waiting. Only when every subscription is limited does the run wait.
+
+With llm.efforts ({effort: prior weight}, e.g. {low: 0.8, high: 0.2}) every model becomes one arm per reasoning effort
+('gpt-6.2-sol@high'), weighted by its model weight times the prior; the run then learns which arm to draw when.
 """
 
 from __future__ import annotations
@@ -29,11 +32,28 @@ def _validate_provider(llm: dict) -> dict:
     return validate_config(dict(llm))
 
 
+def _with_efforts(provider: dict, efforts: dict) -> dict:
+    """One arm per model and effort; a provider already given arms keeps them."""
+    models = provider['models']
+    if any('@' in m for m in models):
+        return provider
+    weights = provider.get('weights') or [1.0] * len(models)
+    total = sum(efforts.values())
+    return {**provider, 'models': [f'{m}@{e}' for m in models for e in efforts],
+            'weights': [w * p / total for w in weights for p in efforts.values()]}
+
+
 def validate_config(llm: dict) -> dict:
     providers = llm.get('providers')
     if (type(providers) is not list or len(providers) < 2
             or any(type(p) is not dict or p.get('provider') not in PROVIDERS for p in providers)):
         raise ValueError('llm.providers must list two or more claude_code or codex_responses configs')
+    efforts = llm.get('efforts')
+    if efforts is not None:
+        if (type(efforts) is not dict or not efforts
+                or any(type(k) is not str or type(v) not in (int, float) or not v > 0 for k, v in efforts.items())):
+            raise ValueError('llm.efforts must map reasoning efforts to positive prior weights')
+        providers = [_with_efforts(p, efforts) for p in providers]
     providers = [_validate_provider(p) for p in providers]
     models = [m for p in providers for m in p['models']]
     if len(models) != len(set(models)):

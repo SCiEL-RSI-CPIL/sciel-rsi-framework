@@ -159,10 +159,3 @@ class EngineTelemetry:
                 self.controller.on_plateau(island, self.iteration_no,
                                            islands=len(self.db.islands))
 
-    def _model_propensity(self, model: str) -> float:
-        weights = getattr(self.llm, "weights", None)
-        models = getattr(self.llm, "models", None)
-        if not weights or not models or model not in models:
-            return 1.0
-        total = sum(weights)
-        return weights[models.index(model)] / total if total > 0 else 1.0

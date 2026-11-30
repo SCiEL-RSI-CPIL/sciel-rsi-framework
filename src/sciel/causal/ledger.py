@@ -6,6 +6,13 @@ import math
 from dataclasses import asdict, dataclass, field
 
 HORIZON = 20
+TOKEN_UNIT = 1000.0
+MIN_UNITS = 0.1
+
+
+def rate(gain: float, tokens) -> float:
+    """Gain per thousand output tokens (at least a tenth of a thousand): what a model arm earns for what it spends."""
+    return max(gain, 0.0) / max((tokens or 0) / TOKEN_UNIT, MIN_UNITS)
 
 
 @dataclass
@@ -65,7 +72,8 @@ class Ledger:
         return self.path_best.get(parent, score)
 
     def add(self, *, iteration: int, island: int, decision_context: dict, child: str | None,
-            parent: str | None, event: bool, gain: float = 0.0, shaped: float = 0.0) -> None:
+            parent: str | None, event: bool, gain: float = 0.0, shaped: float = 0.0, tokens=None) -> None:
+        """The model decision's rows carry gain per thousand output tokens: a model arm pays for what it spends."""
         self.now = max(self.now, iteration)
         context = context_of(decision_context)
         decided = int(decision_context.get("iteration_no", iteration))
@@ -75,8 +83,10 @@ class Ledger:
                                  choice=str(record["choice"]), propensity=float(record["propensity"]),
                                  child=child, outcome=None if child is not None else 0.0,
                                  state=decision_context.get("parent_id"), reward=float(event),
-                                 population=list(decision_context.get("population", [])), gain=gain,
-                                 standing=dict(record.get("standing", {})), shaped=shaped))
+                                 population=list(decision_context.get("population", [])),
+                                 gain=rate(gain, tokens) if record["decision"] == "model" else gain,
+                                 standing=dict(record.get("standing", {})),
+                                 shaped=rate(shaped, tokens) if record["decision"] == "model" else shaped))
         if child is not None and parent is not None:
             self.parent[child] = parent
         if event and child is not None:

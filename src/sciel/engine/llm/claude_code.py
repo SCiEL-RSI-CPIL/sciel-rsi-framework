@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .client import (COST_PROVENANCE_SCHEMA, CLAUDE_CODE_ENDPOINT_SHA256, LLMError, LLMResponse, _tokens,
                      validate_response_format)
+from .effort import check as check_efforts, split as split_effort
 
 SYSTEM = 'Follow the user task and requested output format exactly.'
 EFFORTS = (None, 'low', 'medium', 'high', 'xhigh', 'max')
@@ -41,6 +42,7 @@ def validate_config(llm: dict) -> dict:
         raise ValueError('llm.models must name Claude models such as claude-opus-5-5')
     if llm.get('reasoning_effort') not in EFFORTS:
         raise ValueError(f'llm.reasoning_effort must be one of {EFFORTS[1:]} or null')
+    check_efforts(models, EFFORTS[1:])
     if 'model_capabilities' in llm:
         raise ValueError('llm.model_capabilities does not apply: the Claude Code CLI sends no sampling parameters')
     return llm
@@ -105,11 +107,12 @@ class ClaudeCodeLLM:
         output_tokens = self.max_tokens if max_tokens is None else max_tokens
         if type(output_tokens) is not int or output_tokens <= 0:
             raise ValueError('max_tokens must be a positive integer or null')
-        command = [self.binary, '-p', '--model', model, '--output-format', 'json', '--tools', '',
+        base, effort = split_effort(model, self.effort)
+        command = [self.binary, '-p', '--model', base, '--output-format', 'json', '--tools', '',
                    '--system-prompt', SYSTEM, '--no-session-persistence', '--setting-sources', '',
                    '--strict-mcp-config']
-        if self.effort is not None:
-            command += ['--effort', self.effort]
+        if effort is not None:
+            command += ['--effort', effort]
         schema = validate_response_format(response_format)
         if schema is not None:
             command += ['--json-schema', json.dumps(schema['json_schema']['schema'])]

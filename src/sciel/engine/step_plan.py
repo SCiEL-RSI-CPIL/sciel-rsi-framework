@@ -64,12 +64,12 @@ class EngineStepPlan:
 
     def _steered(self, decision, planner, parent_id, context, distribution):
         """The planner arm shapes a covered decision: a step policy (own or inherited) tilts the distribution a base
-        step would use, the one it was fitted against; the world model's arm tilts only the operator."""
+        step would use, the one it was fitted against; the world model's arm tilts the operator and the model."""
         if planner in ("rl", "heritage"):
             policy = self.policy if planner == "rl" else self.heritage.policy
             steered = policy.steer(self, decision, parent_id, context, self.theory.tilt(decision, context, distribution),
                                    self.decisions.pending)
-        elif planner == "swm" and decision == "operator":
+        elif planner == "swm" and decision in ("operator", "model"):
             steered = self.theory.tilt(decision, context, self.swm.tilt(parent_id, context, decision, distribution))
         else:
             steered = self.theory.tilt(decision, context, distribution)
@@ -233,11 +233,9 @@ class EngineStepPlan:
                               iteration_no=iteration_no, parent_id=selected.parent_id,
                               stall=stall, op=op, mode=mode, effective_mode=eff_mode,
                               reason="exploration_mode")
-        model = self.llm.choose_model(self.rng.stream("prompt"))
-        model_prop = self._model_propensity(model)
-        models, weights = getattr(self.llm, "models", None), getattr(self.llm, "weights", None)
-        self.decisions.observe("model", {m: w / sum(weights) for m, w in zip(models, weights)}
-                               if models and weights and model in models else {model: 1.0}, model)
+        model = self.decisions.sample("model", self._steered("model", planner, parent.id, context,
+                                      self.model_bandit.distribution(getattr(self.llm, "weights", None))))
+        model_prop = self.decisions.pending[-1]["propensity"]
         block = self.siblings.draw(self, island, block_room)
         strategy = finding = "none"
         if block is not None:

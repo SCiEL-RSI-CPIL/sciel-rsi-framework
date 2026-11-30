@@ -212,6 +212,10 @@ class EngineInitialization:
                         self.trials.inherit(item.id, kind, self.heritage.evidence["items"][item.text])
         _arms = ["diff", "full_rewrite", "error_repair"] + \
             (["cross"] if cfg.get("crossover") else [])
+        from .model_choice import ModelBandit
+        self.model_bandit = ModelBandit(getattr(llm, "models", None) or ["unknown"], getattr(llm, "weights", None),
+                                        cfg.get("op_temperature", 0.5), cfg.get("op_floor", 0.05),
+                                        cfg.get("op_window", 20))
         self.op_bandit = OpBandit(cfg.get("op_temperature", 0.5),
                                   cfg.get("op_floor", 0.05), cfg.get("op_window", 20),
                                   arms=_arms,

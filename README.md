@@ -295,6 +295,8 @@ treatment with a measurable effect, and it is kept only while the effect holds.
 # engine/operators.py, components/policy/mode_bandit.py: the cold start
 p_op   = floor(softmax(max(reward of the arm's last 20 outcomes) / T), 0.05)    # best case, recent
 p_mode = softmax(mean(reward of the mode's last 50 outcomes, warm-started from a prior) / T)
+# engine/model_choice.py: the model arm, e.g. gpt-6.2-sol@high, priced by what it spends
+p_model ∝ floor(softmax(max(gain per 1k output tokens of the arm's last 20 outcomes) / best arm's / T) × prior, 0.05)
 # rl/policy.py: one KL-bounded improvement over the logging policy per decision
 Q_even, Q_odd = fit_critic(rows by island parity)              # each scores the other half's rows
 adv = pessimistic(Q) - E_mu[pessimistic(Q)]                    # centred on the logged policy
@@ -397,7 +399,7 @@ weaker model can inherit what a stronger run learned, and nothing inherited is t
 | Anthropic API | `ANTHROPIC_API_KEY` | Claude models, the default of the zero-config start |
 | Claude Code CLI | `provider: claude_code` | Claude on a subscription; pauses until a usage limit resets |
 | Codex Responses | `provider: codex_responses` | OpenAI models through a Codex login |
-| Mixed | `provider: mixed` | several subscriptions in one run, `llm.providers` lists their configs; each call draws a model, a limited provider sits out until its window resets |
+| Mixed | `provider: mixed` | several subscriptions in one run, `llm.providers` lists their configs; `llm.efforts` (e.g. `{low: 0.8, high: 0.2}`) makes every model one arm per reasoning effort; a limited provider sits out until its window resets |
 | Mock | `configs/smoke_mock.yaml` | engine checks without a model |
 
 A local model costs electricity rather than tokens, so a run can afford long full and confirm stages and many research

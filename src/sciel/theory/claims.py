@@ -17,7 +17,7 @@ import numpy as np
 
 from ..causal.sequential import comparator, contrasts, continued, e_bh, mixture, summary
 
-DECISIONS = ("operator", "mode", "strategy", "research_open", "method", "planner", "spawn_target", "procedure",
+DECISIONS = ("operator", "model", "mode", "strategy", "research_open", "method", "planner", "spawn_target", "procedure",
              "eviction_planner", "inspiration_source", "finding", "idea_target", "origin", "cell_stage", "cell_scope", "sibling")
 FAMILY = tuple(d for d in DECISIONS if d not in ("strategy", "finding"))
 CONTEXT = "all"

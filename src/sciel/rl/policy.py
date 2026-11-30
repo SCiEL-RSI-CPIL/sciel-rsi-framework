@@ -17,7 +17,7 @@ import numpy as np
 
 from . import critic, returns
 
-COVERED = ("inspiration_source", "operator", "strategy", "finding", "origin")
+COVERED = ("inspiration_source", "operator", "model", "strategy", "finding", "origin")
 MIN_STEPS = 200
 MAX_STEPS = 4000
 DELTA = 0.2

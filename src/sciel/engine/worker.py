@@ -58,6 +58,7 @@ def run_worker(op: str, snapshot, llm, evaluate_fn, dup_cap: int = 4,
     n_output_repeats = 0
     validation_trace = {"schema": TRACE_SCHEMA, "profile": "worker", "attempts": []}
     spent = 0.0          # every call costs, not only the one that produced a child
+    tokens = 0           # output tokens of every call: what the model decision pays (model_choice.py)
     previous_response = previous_validation = previous_reason = None
     edit_mode = True
     edit_base, fix_error = snapshot.parent_code, None
@@ -143,6 +144,7 @@ def run_worker(op: str, snapshot, llm, evaluate_fn, dup_cap: int = 4,
                 stopped.stage = "generation"
                 raise stopped from None
             spent += response_cost
+            tokens += resp.completion_tokens or 0
             if getattr(resp, 'response_error', None) is not None:
                 # The physical request returned with a known charge, but without
                 # usable content. Book it once as a failed generation; no code or
@@ -226,7 +228,7 @@ def run_worker(op: str, snapshot, llm, evaluate_fn, dup_cap: int = 4,
                     escalated = True
                 continue
             meta = {**operator_metadata(), **evaluation_metadata(evaluations), "op_used": op_cur, "dup_attempts": attempt,
-                    "escalated": escalated, "llm_retries": llm_retries,
+                    "escalated": escalated, "llm_retries": llm_retries, "output_tokens": tokens,
                     "grafted": grafted, "empty_responses": n_empty,
                     "gate_rejections": n_gate, "novelty_checks": novelty_checks,
                     "validation_trace": validation_trace}
@@ -264,7 +266,7 @@ def run_worker(op: str, snapshot, llm, evaluate_fn, dup_cap: int = 4,
             raise stopped from (exc if isinstance(exc, EvaluationInfrastructureError) else None)
     n_dup = dup_cap - n_empty - n_gate - n_output_repeats
     meta = {**operator_metadata(), **evaluation_metadata(evaluations), "op_used": op_cur, "dup_attempts": dup_cap, "escalated": escalated,
-            "llm_retries": llm_retries, "empty_responses": n_empty,
+            "llm_retries": llm_retries, "output_tokens": tokens, "empty_responses": n_empty,
             "gate_rejections": n_gate, "duplicates": n_dup,
             "output_repeat_rejections": n_output_repeats,
             "novelty_checks": novelty_checks, "validation_trace": validation_trace}

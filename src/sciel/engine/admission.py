@@ -97,7 +97,8 @@ class EngineAdmission:
                                op_propensity=op_prop, op_stat=op_stat,
                                cost=getattr(res, "cost", 0.0),
                                **({"decision_context": decision_context} if decision_context else {}))
-            self._record_decisions(res.island, decision_context, None, None, False)
+            self._record_decisions(res.island, decision_context, None, None, False,
+                                   tokens=res.meta.get('output_tokens'))
             # an attempt that produced nothing is still an attempt under this mode
             self.controller.observe(
                 obs_phase, eff_mode, None,
@@ -134,7 +135,8 @@ class EngineAdmission:
                 prompt=res.prompt, response=res.response,
                 artifacts=_trunc(res.artifacts),
                 **({"decision_context": decision_context} if decision_context else {}))
-            self._record_decisions(res.island, decision_context, None, None, False)
+            self._record_decisions(res.island, decision_context, None, None, False,
+                                   tokens=res.meta.get('output_tokens'))
             return program.id if program else None
         if not res.ok:
             # Keep the CHILD's source, not just its error. The repair prompt used to
@@ -162,7 +164,8 @@ class EngineAdmission:
                                **({"decision_context": decision_context} if decision_context else {}))
             if res.bet is not None:
                 self._log_forecast(res, False, res.bet.q ** 2, decision_context)
-            self._record_decisions(res.island, decision_context, None, None, False)
+            self._record_decisions(res.island, decision_context, None, None, False,
+                                   tokens=res.meta.get('output_tokens'))
             self.controller.observe(
                 obs_phase, eff_mode, None,
                 on_policy=mode_on_policy)
@@ -251,7 +254,7 @@ class EngineAdmission:
                             decision_context=decision_context)
         self._record_decisions(res.island, decision_context, child_prog.id, res.parent_id,
                                ev.is_island_event, research=bool(res.meta.get('research_candidate')), score=score,
-                               shaped=0.0 if ev.r_norm > 0.0 else learn.r_norm)
+                               shaped=0.0 if ev.r_norm > 0.0 else learn.r_norm, tokens=res.meta.get('output_tokens'))
         return child_prog.id
 
     def _log_forecast(self, res, event, brier, decision_context):
@@ -273,7 +276,8 @@ class EngineAdmission:
                           hit=event, brier=brier, delta=delta,
                           interval=[bet.delta_low, bet.delta_high], covered=covered, swm_value=world)
 
-    def _record_decisions(self, island, decision_context, child, parent, event, research=False, score=None, shaped=0.0):
+    def _record_decisions(self, island, decision_context, child, parent, event, research=False, score=None, shaped=0.0,
+                          tokens=None):
         if not decision_context:
             return
         if decision_context.get("origin") == "fresh":
@@ -288,8 +292,11 @@ class EngineAdmission:
             from .research_culture import DECISIONS
             decision_context = {**decision_context,
                                 "decisions": [r for r in decision_context["decisions"] if r["decision"] in DECISIONS]}
+        model = next((r["choice"] for r in decision_context.get("decisions", []) if r["decision"] == "model"), None)
+        if model is not None:
+            self.model_bandit.observe(model, gain, tokens)
         self.ledger.add(iteration=self.iteration_no, island=island, decision_context=decision_context,
-                        child=child, parent=parent, event=event, gain=gain, shaped=shaped)
+                        child=child, parent=parent, event=event, gain=gain, shaped=shaped, tokens=tokens)
         if self.swm.due(self.iteration_no):
             fitted = self.swm.fit(self.ledger, self.iteration_no, self.rng.derive_seed("swm"))
             if self.swm.gate is not None:

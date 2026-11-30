@@ -87,6 +87,8 @@ class EngineLifecycle:
         # engine behavior, so its version is journaled separately -- journals
         # with different engine_contract are not prompt-comparable
         from . import loop as _public
+        if self._show_literature is not None:
+            self._show_literature()
         self.log.run_start(seed=self.cfg["random_seed"], budget=self.budget,
                            counters=checkpoint.counters(self),
                            restored_checkpoint=getattr(self, "_restored_checkpoint", None),

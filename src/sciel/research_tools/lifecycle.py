@@ -73,14 +73,16 @@ class CellLifecycle:
         if source is None:
             return
         from . import literature
-        query = literature.query_for(self.literature_query, claim)
-        try:
-            papers = literature.search(source['url'], query, source['limit'])
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            self._emit('literature_failed', cell, error=type(error).__name__)
-            return
-        path = literature.record(self.run_dir, cell['id'], query, papers)
-        self._emit('literature', cell, papers=[paper['id'] for paper in papers], path=str(path))
+        papers = literature.load(self.run_dir, cell['id'])
+        if papers is None:
+            query = literature.query_for(self.literature_query, claim)
+            try:
+                papers = literature.search(source['url'], query, source['limit'])
+                literature.record(self.run_dir, cell['id'], query, papers)
+            except Exception as error:  # The service is outside the run; a failure only leaves the cell without papers.
+                self._emit('literature_failed', cell, error=type(error).__name__)
+                return
+        self._emit('literature', cell, papers=[paper['id'] for paper in papers])
         if self.on_literature is not None:
             self.on_literature()
 

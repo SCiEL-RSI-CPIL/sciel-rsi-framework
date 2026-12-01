@@ -14,7 +14,7 @@ from . import checkpoint, portfolio_allocation, research_queue
 from .capacity import HostCapacity
 from .llm.client import LLMError
 from .llm.trace import TracedLLM
-from .parallel_calls import CallLedger, CooperativeIO, ParallelPause, ParallelAborted, durable_json, digest
+from .parallel_calls import CallLedger, CooperativeIO, ParallelPause, ParallelAborted, canonical, durable_json, digest
 from .prompt.build import compose_directive
 from .schedule import Saturated
 from .types import NoChild, Snapshot
@@ -115,11 +115,22 @@ def _intent(engine, key, plan):
         'output_resolution': engine.cfg['candidate_novelty'].get('output_resolution')}
 
 
+def _same_draws(old, new):
+    if isinstance(old, float) or isinstance(new, float):
+        return (type(old) in (int, float) and type(new) in (int, float)
+                and abs(old - new) <= 1e-6 * max(1.0, abs(old), abs(new)))
+    if isinstance(old, dict) and isinstance(new, dict):
+        return old.keys() == new.keys() and all(_same_draws(old[k], new[k]) for k in old)
+    if isinstance(old, list) and isinstance(new, list):
+        return len(old) == len(new) and all(_same_draws(a, b) for a, b in zip(old, new))
+    return old == new
+
+
 def _save_intents(directory, intents):
     path = directory / 'jobs.json'
     value = {'schema': CONTRACT, 'jobs': intents}
     if path.exists():
-        if json.loads(path.read_text()) != value:
+        if not _same_draws(json.loads(path.read_text()), json.loads(canonical(value))):
             raise ValueError('Parallel wave job intents differ on replay')
     else:
         durable_json(path, value)

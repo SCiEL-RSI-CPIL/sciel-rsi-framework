@@ -42,7 +42,8 @@ DEFAULTS = {
     "decision_epsilon": 0.1,
     "inherit": None,
     "max_eval_cpu_seconds": None,
-    "swm": {"embedding_api_base": "http://127.0.0.1:8001/v1", "embedding_model": "Qwen/Qwen3-Embedding-0.6B"},
+    "swm": {"embedding_api_base": "http://127.0.0.1:8001/v1", "embedding_model": "Qwen/Qwen3-Embedding-0.6B",
+            "pool": []},
     "random_seed": 0,
     # Off, the learners see only improvement rewards, all zero on a hard task. On, a child that improved nothing
     # passes its task-reported `case` (clipped to [0, scale]) to the operator bandit, the mode controller and the

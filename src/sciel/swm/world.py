@@ -70,6 +70,7 @@ class SearchWorldModel:
         # Operator steps of earlier runs and of this one, as TabPFN context rows; the forecaster that acts when it
         # beats the base rate and the cell means but the network does not beat it.
         self.inherited: list = []
+        self.pooled: list = []
         self.table: list = []
         self.tabular = None
         self._cache: dict[str, np.ndarray] = {}
@@ -158,7 +159,8 @@ class SearchWorldModel:
             node = self.db._all[node.parent_id]
         return chain[::-1]
 
-    def _batch(self, states: list, contexts: list, populations: list, actions: list, children=None, prior=None) -> dict:
+    def _batch(self, states: list, contexts: list, populations: list, actions: list, children=None, prior=None,
+               xs=None) -> dict:
         """Rows reference a shared table of context-free program features; index len(table) is padding."""
         ids: dict[str, int] = {}
 
@@ -183,7 +185,8 @@ class SearchWorldModel:
         for pid, k in ids.items():
             table[k] = self._norm(pid, "phase=0|third=0")
         pad = len(ids)
-        batch = {"x": np.stack([self._norm(p, c) for p, c in zip(states, contexts)]), "a": np.asarray(actions),
+        x = xs if xs is not None else np.stack([self._norm(p, c) for p, c in zip(states, contexts)])
+        batch = {"x": x, "a": np.asarray(actions),
                  "table": table, "pop": np.where(pop < 0, pad, pop), "pop_mask": pop < 0,
                  "lin": np.where(lin < 0, pad, lin), "lin_a": lin_a, "lin_r": lin_r, "lin_mask": lin < 0,
                  "prior": np.zeros(n, np.float32) if prior is None else _logit(np.asarray(prior)).astype(np.float32)}
@@ -233,19 +236,28 @@ class SearchWorldModel:
             return False
         self.vocab = sorted({f"{r.decision}:{a}" for r in rows for a in r.distribution})
         index = {k: i for i, k in enumerate(self.vocab)}
+        own = len(rows)
+        pooled = [r for r in self.pooled if f"{r.decision}:{r.choice}" in index][-MAX_TRAIN:]
+        if pooled and self.embedder is not None:
+            self.embedder.prefetch(r.code for r in pooled)
+        rows = rows + pooled
+        mine, theirs = np.arange(own), np.arange(own, len(rows))
         self.edges = {r.child: (index[f"operator:{r.choice}"], r.reward) for r in ledger.rows
                       if r.decision == "operator" and r.child and f"operator:{r.choice}" in index}
         # Islands grow separate lineages and populations, so the gate holds out whole islands: two folds by island
         # parity, each scored by the model fitted on the other, as the step policy's critics are.
-        parity = np.array([r.island % 2 == 1 for r in rows])
+        parity = np.array([r.island % 2 == 1 for r in rows[:own]])
         if min(parity.sum(), (~parity).sum()) < MIN_ROWS // 2:
             return False
-        x = np.stack([self._x(r.state, r.context) for r in rows])
+        x = np.stack([self._x(r.state, r.context) if i < own else
+                      np.concatenate([self.features(r.code, r.cases), _context(r.context)]).astype(np.float32)
+                      for i, r in enumerate(rows)])
         self.mean, self.std = x.mean(0), x.std(0) + 1e-3
         children = [r.child if r.child and self._program(r.child) is not None else None for r in rows]
         data = self._batch([r.state for r in rows], [r.context for r in rows],
-                           [r.population or self._population(r.state) for r in rows],
-                           [index[f"{r.decision}:{r.choice}"] for r in rows], children)
+                           [(r.population or self._population(r.state)) if i < own else [] for i, r in enumerate(rows)],
+                           [index[f"{r.decision}:{r.choice}"] for r in rows], children,
+                           xs=((x - self.mean) / self.std).astype(np.float32))
         y = np.array([r.gain > 0 or r.shaped > 0 for r in rows], dtype=np.float32)
         shares = self._shares(rows)
         data.update(
@@ -285,7 +297,7 @@ class SearchWorldModel:
         def forecast(table, indices):
             return np.array([_q(table, rows[i].context, keys[i]) for i in indices])
 
-        is_op = np.array([r.decision == tabular.DECISION for r in rows])
+        is_op = np.array([r.decision == tabular.DECISION and i < own for i, r in enumerate(rows)])
         before = self._expansions(ledger)
         described = {i: tabular.describe(self.db, rows[i].state, rows[i].population or self._population(rows[i].state),
                                          before.get(id(rows[i]), 0), _context(rows[i].context))
@@ -318,7 +330,8 @@ class SearchWorldModel:
         for fitted, scored in folds:
             cell[scored] = forecast(cells(fitted), scored)
             base[scored] = forecast(base_rate(fitted), scored)
-        losses = {"cells": _log_loss(cell, y, shares), "base_rate": _log_loss(base, y, shares)}
+        losses = {"cells": _log_loss(cell[mine], y[mine], shares[mine]),
+                  "base_rate": _log_loss(base[mine], y[mine], shares[mine])}
         table_of, table = (cells, cell) if losses["cells"] < losses["base_rate"] else (base_rate, base)
         oof = {"cells": cell, "base_rate": base}
         error = None
@@ -327,7 +340,7 @@ class SearchWorldModel:
                 tab = table.copy()
                 for fitted, scored in folds:
                     tabular_forecast(fitted, scored, tab)
-                oof["tabular"], losses["tabular"] = tab, _log_loss(tab, y, shares)
+                oof["tabular"], losses["tabular"] = tab, _log_loss(tab[mine], y[mine], shares[mine])
             except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"[:300]
         by = min(losses, key=losses.get)
@@ -345,14 +358,17 @@ class SearchWorldModel:
         learned = np.zeros(len(rows))
         for side, (fitted, scored) in enumerate(folds):
             data["prior"] = prior(fitted, scored)
-            learned[scored] = model.predict(train(fitted, side), model.rows(data, scored))["value"]
-        blends = {a: _log_loss(1 / (1 + np.exp(-(a * _logit(learned) + (1 - a) * _logit(reference)))), y, shares)
-                  for a in SHRINKS}
+            learned[scored] = model.predict(train(np.concatenate([fitted, theirs]), side),
+                                            model.rows(data, scored))["value"]
+        blends = {a: _log_loss(1 / (1 + np.exp(-(a * _logit(learned[mine]) + (1 - a) * _logit(reference[mine])))),
+                               y[mine], shares[mine]) for a in SHRINKS}
         self.shrink = min(SHRINKS, key=lambda a: (blends[a], a))
         everything = np.arange(len(rows))
         self.table = context_rows(everything)[len(self.inherited):]
-        self.gate = {"held_out": len(rows), "steps": int(round(shares.sum())), "base_rate": float(np.average(y, weights=shares)),
+        self.gate = {"held_out": own, "steps": int(round(shares[mine].sum())),
+                     "base_rate": float(np.average(y[mine], weights=shares[mine])),
                      "shrink": self.shrink, "reference": by, "inherited_rows": len(self.inherited),
+                     "pooled_rows": len(pooled),
                      "swm_log_loss": blends[1.0], "cell_mean_log_loss": losses["cells"],
                      "base_rate_log_loss": losses["base_rate"], "tabular_log_loss": losses.get("tabular"),
                      "blend_log_loss": blends[self.shrink]}
@@ -363,7 +379,7 @@ class SearchWorldModel:
             self.gate["tabular_error"] = error
         self._latents = {}
         # The gate judged the procedure out of fold; the acting models are that procedure fitted on every island.
-        self.cells = table_of(everything)
+        self.cells = table_of(mine)
         if by == "tabular":
             self.tabular = tabular.Tabular(context_rows(everything), seed, cache=True)
         if self.shrink == 0:
@@ -372,7 +388,7 @@ class SearchWorldModel:
         self.gate["acting"] = "net"
         data["prior"] = prior(everything, np.array([], dtype=int))
         self.net = train(everything, 2)
-        spread = model.predict(self.net, model.rows(data, everything))["epistemic"]
+        spread = model.predict(self.net, model.rows(data, mine))["epistemic"]
         self.uncertain_above = float(np.quantile(spread, UNCERTAIN_QUANTILE))
         return True
 

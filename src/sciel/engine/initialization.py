@@ -188,6 +188,8 @@ class EngineInitialization:
         from ..theory.claims import DECISIONS
         self.swm = SearchWorldModel(self.db, DECISIONS, self.embedder)
         self.swm.ledger = self.ledger
+        from ..swm import pool
+        self.swm.pooled = pool.load(cfg["swm"]["pool"], DECISIONS, exclude=run_dir)
         if type(self.db) is Database and self.db.niche_fn is None:
             from ..swm.niches import LatentNiches
             self.db.niche_fn = LatentNiches(self.swm)

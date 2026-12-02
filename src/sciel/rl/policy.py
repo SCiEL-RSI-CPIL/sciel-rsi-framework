@@ -2,7 +2,8 @@
 
 Returns come from rises of the path best along lineages (returns.py) and the critic Q is fitted twice, once per island
 parity, each model scoring the other parity's rows and children, so no estimate rests on its own data. A decision
-moves only when the data support it: enough effective sample size and improving children, and an out-of-fold
+moves only when the data support it: enough steps, effective sample size and improving children (all scaled
+down for a budget below five times MIN_STEPS, so a run of expensive evaluations can still learn), and an out-of-fold
 estimate of the new policy's value above the logged policy's by two standard errors clustered by parent. The policy
 that acts is the one the gate judged: the same two models tilt the same logged distribution. It acts only as the
 planner arm 'rl', judged like any arm, and stands down for WINDOW iterations when its steps rest on fewer distinct
@@ -39,6 +40,11 @@ def _pair(record):
     if isinstance(record, dict):
         return record["decision"], record["choice"], record.get("standing")
     return record.decision, record.choice, record.standing
+
+
+def _min_steps(engine) -> int:
+    budget = getattr(engine, "budget", None)
+    return MIN_STEPS if budget is None else max(MIN_ARM_STEPS * 4, min(MIN_STEPS, budget // 5))
 
 
 class StepPolicy:
@@ -103,7 +109,8 @@ class StepPolicy:
         all_steps = [s for s in returns.steps(engine.ledger, COVERED) if s.records][-MAX_STEPS:]
         self.folds, self.moved, self.version = {}, {}, engine.iteration_no
         self.disabled = self.stood_down is not None and engine.iteration_no - self.stood_down < WINDOW
-        if len(all_steps) < MIN_STEPS:
+        min_steps = _min_steps(engine)
+        if len(all_steps) < min_steps:
             return {"steps": len(all_steps), "moved": {}}
         if len({s.island % 2 for s in all_steps}) < 2:
             return {"steps": len(all_steps), "moved": {}, "reason": "one island parity"}
@@ -145,7 +152,8 @@ class StepPolicy:
             base_value = float(ys.mean())
             spread = self._spread(weights / weights.mean() * ys - ys, parents)
             improving = int((np.array(gains) > 0).sum())
-            passed = bool(ess >= MIN_ESS and improving >= MIN_IMPROVING and new_value - base_value > 2 * spread)
+            passed = bool(ess >= min_steps * MIN_ESS / MIN_STEPS and improving >= math.ceil(min_steps * MIN_IMPROVING
+                          / MIN_STEPS) and new_value - base_value > 2 * spread)
             if passed:
                 self.moved[decision] = eta
             report[decision] = {"rows": len(mine), "eta": eta, "kl": kl, "ess": float(ess), "improving": improving,

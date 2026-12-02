@@ -182,7 +182,7 @@ def validate_codex_protocol(value):
     if (type(value['body_sha256']) is not str
             or re.fullmatch(r'[0-9a-f]{64}', value['body_sha256']) is None
             or type(value['model']) is not str
-            or re.fullmatch(r'[A-Za-z0-9_.:/-]{1,256}', value['model']) is None):
+            or re.fullmatch(r'[A-Za-z0-9_.:/@-]{1,256}', value['model']) is None):
         return None
     for name, limit in (('bytes_read', MAX_BYTES + READ_SIZE), ('events_seen', MAX_BYTES)):
         if type(value[name]) is not int or not 0 <= value[name] <= limit:

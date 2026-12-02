@@ -98,15 +98,13 @@ def _provider_error(event):
     if type(event.get('error')) is dict and not ({'code', 'message', 'param', 'response'} & set(event)):
         source, layout = event['error'], 'nested'
         if (event.get('type') == 'error'
-                and sequence_ok and {'code', 'message', 'param'} <= set(source)
+                and sequence_ok and {'code', 'message'} <= set(source)
                 and not ({'error', 'response'} & set(source))
-                and ('type' not in source or source['type'] == 'server_error')
-                and all('status' not in carrier or carrier['status'] in ('error', 'failed')
-                        for carrier in (event, source))
+                and ('type' not in source or type(source['type']) is str)
                 and ('sequence_number' not in source or
                      (type(source['sequence_number']) is int and source['sequence_number'] >= 0))
                 and source['code'] == 'server_is_overloaded'
-                and type(source['message']) is str and source['param'] is None):
+                and type(source['message']) is str and source.get('param') is None):
             layout = 'nested_overload'
     code, message = source.get('code'), source.get('message')
     encoded = _canonical(event)
@@ -155,7 +153,7 @@ def _validate_provider_error(value, *, previous=False, overload=False):
         return None
     if value['layout'] == 'nested_overload' and not (
             value['code_identifier'] == 'server_is_overloaded' and value['code'] is None
-            and value['param_kind'] == 'null' and length is not None):
+            and value['param_kind'] in ('null', 'missing') and length is not None):
         return None
     return dict(value)
 

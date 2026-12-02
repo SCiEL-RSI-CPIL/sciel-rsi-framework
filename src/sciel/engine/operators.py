@@ -1,10 +1,13 @@
-"""Operator bandit: the best normalised reward among each arm's last attempts (zero for an attempt without an island
-event), an untried arm valued as the best tried one, and a Boltzmann probability floor."""
+"""Operator bandit: the mean credit of each arm's last attempts relative to the best arm's (zero for an attempt without
+an island event), an untried arm valued as the best tried one, and a Boltzmann probability floor. Credit is the
+normalised reward below the median gain and grows with the logarithm of the gain over the median above it, so a large
+jump outranks a gain at rounding level instead of both saturating at one."""
 
 from __future__ import annotations
 
 from collections import deque
 from copy import deepcopy
+import math
 
 from .prompt.sources import source_digest
 
@@ -44,6 +47,15 @@ def usable_inspirations(parent_id, parent_code, rows, limit=3):
     return result
 
 
+def credit(ev) -> float:
+    if not (ev.is_island_event or getattr(ev, "shaped", False)):
+        return 0.0
+    norm = getattr(ev, "normalization", None)
+    if type(norm) is dict and norm.get("cap_applied") and norm.get("scale", 0) > 0:
+        return math.log1p(norm["learning_raw"] / norm["scale"]) / math.log(2)
+    return ev.r_norm
+
+
 class OpBandit:
     def __init__(self, temperature: float = 0.5, floor: float = 0.05,
                  window: int = 20, arms: list | None = None,
@@ -62,18 +74,20 @@ class OpBandit:
                 if (a != 'error_repair' or fresh_failure)
                 and (a != 'cross' or cross_available)]
 
-    def _window_max(self, arm: str) -> float:
+    def _window_mean(self, arm: str) -> float:
         buf = self.events[arm]
-        return max(buf) if buf else 0.0
+        return sum(buf) / len(buf) if buf else 0.0
 
     def pick(self, fresh_failure: bool, rng, intensify: bool = False,
              *, cross_available: bool = True, adjust=None) -> tuple:
         arms = self._available(fresh_failure, cross_available)
         if not arms:
             raise ValueError('no eligible mutation operators')
-        raw = {a: self._window_max(a) for a in arms}
+        raw = {a: self._window_mean(a) for a in arms}
         tried = [raw[a] for a in arms if self.events[a]]
         stat = {a: raw[a] if self.events[a] else max(tried, default=1.0) for a in arms}
+        top = max(stat.values())
+        stat = {a: v / top for a, v in stat.items()} if top > 0 else stat
         if intensify and "diff" in raw:
             # exploit hold: a strong incumbent has stalled. Bias the local-refinement
             # arm so budget deepens the construction instead of high-variance rewrites
@@ -86,12 +100,12 @@ class OpBandit:
             p = adjust(p)
         op = rng.choices(arms, weights=[p[a] for a in arms], k=1)[0]
         self.last_distribution = {a: p[a] for a in arms}
-        # report the true window-max reward, never the synthetic intensify boost
+        # report the true window-mean credit, never the synthetic intensify boost
         return op, p[op], {a: raw[a] for a in arms}
 
     def observe(self, op_used: str, ev) -> None:
         if op_used in self.events:
-            self.events[op_used].append(ev.r_norm if ev.is_island_event or getattr(ev, "shaped", False) else 0.0)
+            self.events[op_used].append(credit(ev))
 
     def state(self) -> dict:
         return {"temperature": self.temperature, "floor": self.floor,

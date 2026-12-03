@@ -98,6 +98,7 @@ DEFAULTS = {
         "plateau_min_n": 12,
         "tilt_beta": 0.3,
         "elite_k": 3,
+        "mode_bandit": True,
     },
 }
 

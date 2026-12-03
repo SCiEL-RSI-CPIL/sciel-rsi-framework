@@ -37,9 +37,21 @@ def _logit(p):
     return np.log(p / (1 - p))
 
 
-def _log_loss(p, y, w=None) -> float:
+def _row_loss(p, y):
     p = np.clip(p, 1e-4, 1 - 1e-4)
-    return float(-np.average(y * np.log(p) + (1 - y) * np.log(1 - p), weights=w))
+    return -(y * np.log(p) + (1 - y) * np.log(1 - p))
+
+
+def _log_loss(p, y, w=None) -> float:
+    return float(np.average(_row_loss(p, y), weights=w))
+
+
+def _target(gain: float, shaped: float, scale: float) -> float:
+    """A step's outcome in [0, 1]: 0 without a gain, a near miss counts a tenth, a gain counts from a quarter at
+    rounding level to one at seven times the run's median gain, so the model learns where large gains come from."""
+    if gain > 0:
+        return min(1.0, 0.25 + 0.25 * float(np.log2(1 + gain / scale)))
+    return 0.1 if shaped > 0 else 0.0
 
 
 def _step(r) -> tuple:
@@ -258,7 +270,9 @@ class SearchWorldModel:
                            [(r.population or self._population(r.state)) if i < own else [] for i, r in enumerate(rows)],
                            [index[f"{r.decision}:{r.choice}"] for r in rows], children,
                            xs=((x - self.mean) / self.std).astype(np.float32))
-        y = np.array([r.gain > 0 or r.shaped > 0 for r in rows], dtype=np.float32)
+        positive = np.array([r.gain for r in rows[:own] if r.gain > 0])
+        scale = float(np.median(positive)) if len(positive) else 1.0
+        y = np.array([_target(r.gain, r.shaped, scale) for r in rows], dtype=np.float32)
         shares = self._shares(rows)
         data.update(
             y=y,
@@ -304,7 +318,7 @@ class SearchWorldModel:
                      for i in np.flatnonzero(is_op)}
 
         def context_rows(indices):
-            return self.inherited + [[*described[i], keys[i], float(y[i])] for i in indices if is_op[i]]
+            return self.inherited + [[*described[i], keys[i], float(y[i] > 0)] for i in indices if is_op[i]]
 
         def tabular_forecast(context, target, out):
             """Operator rows of `target` forecast by TabPFN with the inherited rows and the operator rows of
@@ -371,7 +385,7 @@ class SearchWorldModel:
                      "pooled_rows": len(pooled),
                      "swm_log_loss": blends[1.0], "cell_mean_log_loss": losses["cells"],
                      "base_rate_log_loss": losses["base_rate"], "tabular_log_loss": losses.get("tabular"),
-                     "blend_log_loss": blends[self.shrink]}
+                     "blend_log_loss": blends[self.shrink], "target_scale": scale}
         if "tabular" in oof:
             # TabPFN changes only the operator rows, a tenth of the rows, so its gain shows there undiluted.
             self.gate["operator_log_loss"] = {k: _log_loss(v[is_op], y[is_op], shares[is_op]) for k, v in oof.items()}

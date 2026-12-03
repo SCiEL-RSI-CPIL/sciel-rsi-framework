@@ -515,6 +515,9 @@ class DockerExecutor:
             except (ValueError, TypeError, KeyError, UnicodeError, RecursionError):
                 receipt['reason'] = ('cancel_requested_without_terminal_receipt' if transport.get('cancelled')
                                      else 'invalid_or_missing_trusted_container_receipt')
+                if transport['removed'] and (transport.get('timed_out') or transport.get('overflow')):
+                    receipt.update(status='failed', dispatch_status='invoked',
+                                   reason='wall_limit' if transport.get('timed_out') else 'output_limit')
         if not transport['removed']:
             receipt.update(status='unknown', reason='container_cleanup_unconfirmed')
         if self._network is not None:

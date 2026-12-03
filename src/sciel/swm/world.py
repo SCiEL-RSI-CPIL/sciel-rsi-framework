@@ -376,7 +376,17 @@ class SearchWorldModel:
                                             model.rows(data, scored))["value"]
         blends = {a: _log_loss(1 / (1 + np.exp(-(a * _logit(learned[mine]) + (1 - a) * _logit(reference[mine])))),
                                y[mine], shares[mine]) for a in SHRINKS}
-        self.shrink = min(SHRINKS, key=lambda a: (blends[a], a))
+        clusters = np.unique(steps[mine], return_inverse=True)[1]
+        base_loss = _row_loss(reference[mine], y[mine])
+
+        def improvement(a):
+            p = 1 / (1 + np.exp(-(a * _logit(learned[mine]) + (1 - a) * _logit(reference[mine]))))
+            per = np.bincount(clusters, weights=(base_loss - _row_loss(p, y[mine])) * shares[mine])
+            return per.mean(), per.std(ddof=1) / np.sqrt(len(per)) if len(per) > 1 else np.inf
+
+        gains = {a: improvement(a) for a in SHRINKS if a > 0}
+        significant = [a for a, (m, se) in gains.items() if m > 2 * se]
+        self.shrink = min(significant, key=lambda a: (blends[a], a)) if significant else 0.0
         everything = np.arange(len(rows))
         self.table = context_rows(everything)[len(self.inherited):]
         self.gate = {"held_out": own, "steps": int(round(shares[mine].sum())),
@@ -385,7 +395,8 @@ class SearchWorldModel:
                      "pooled_rows": len(pooled),
                      "swm_log_loss": blends[1.0], "cell_mean_log_loss": losses["cells"],
                      "base_rate_log_loss": losses["base_rate"], "tabular_log_loss": losses.get("tabular"),
-                     "blend_log_loss": blends[self.shrink], "target_scale": scale}
+                     "blend_log_loss": blends[self.shrink], "target_scale": scale,
+                     "shrink_gain": {str(a): [float(m), float(se)] for a, (m, se) in gains.items()}}
         if "tabular" in oof:
             # TabPFN changes only the operator rows, a tenth of the rows, so its gain shows there undiluted.
             self.gate["operator_log_loss"] = {k: _log_loss(v[is_op], y[is_op], shares[is_op]) for k, v in oof.items()}

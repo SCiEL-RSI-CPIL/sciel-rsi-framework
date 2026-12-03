@@ -111,7 +111,7 @@ class StepPolicy:
         self.disabled = self.stood_down is not None and engine.iteration_no - self.stood_down < WINDOW
         min_steps = _min_steps(engine)
         if len(all_steps) < min_steps:
-            return {"steps": len(all_steps), "moved": {}}
+            return {"steps": len(all_steps), "moved": {}, "reason": f"waits for {min_steps} steps"}
         if len({s.island % 2 for s in all_steps}) < 2:
             return {"steps": len(all_steps), "moved": {}, "reason": "one island parity"}
         self.vocab = sorted({critic.token(engine, d, a, r.standing) for s in all_steps for d, r in s.records.items()

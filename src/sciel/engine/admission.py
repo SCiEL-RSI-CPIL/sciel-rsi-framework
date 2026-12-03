@@ -84,6 +84,7 @@ class EngineAdmission:
         if isinstance(res, NoChild):
             self.n_nochild += 1
             self.cost_total += getattr(res, "cost", 0.0)   # the calls still cost money
+            limited = res.reason == "llm_failed" and (res.meta.get("llm_error") or {}).get("http_status") == 429
             if res.reason == "dup_cap":
                 self.schedule.note_saturation(res.island)
                 self.health = 2
@@ -97,6 +98,8 @@ class EngineAdmission:
                                op_propensity=op_prop, op_stat=op_stat,
                                cost=getattr(res, "cost", 0.0),
                                **({"decision_context": decision_context} if decision_context else {}))
+            if limited:
+                return
             self._record_decisions(res.island, decision_context, None, None, False,
                                    tokens=res.meta.get('output_tokens'))
             # an attempt that produced nothing is still an attempt under this mode

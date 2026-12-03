@@ -75,6 +75,7 @@ def save(engine, milestone, *, path=None) -> str:
     state['research_evaluation_bindings'] = validate_evaluation_bindings(
         getattr(engine, 'research_evaluation_bindings', {}),
         program_sources={program.id: program.code for program in getattr(engine.db, '_all', {}).values()})
+    state['population_refs'] = dict(getattr(engine, '_population_refs', {}))
     if getattr(engine, 'output_novelty', None) is not None:
         state['output_novelty'] = engine.output_novelty.state_dict()
     for name in _COMPONENTS:

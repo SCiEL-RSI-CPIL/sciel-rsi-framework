@@ -167,6 +167,8 @@ class SearchWorldModel:
     def _lineage(self, pid: str) -> list:
         chain, node = [], self.db._all.get(pid)
         while node is not None and node.parent_id in self.db._all and len(chain) < model.LINEAGE:
+            if self._program(node.parent_id) is None:
+                break
             chain.append((node.parent_id, node.id))
             node = self.db._all[node.parent_id]
         return chain[::-1]

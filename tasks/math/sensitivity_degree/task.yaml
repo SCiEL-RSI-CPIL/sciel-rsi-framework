@@ -1,0 +1,68 @@
+suite: math
+name: sensitivity_degree
+origin: math
+primary_metric: combined_score
+task_prompt: 'Implement candidate() returning {"n": n, "truth_table": t}: a Boolean function f on 2 <= n <= 24 bits, t a 0/1
+  array of length 2^n (bit i of the index is variable i), a hex string of 2^n / 4 digits or b.make(tt). Tao''s constant 37a:
+  C_37a >= log s / log d for every f with d = deg(f) > 1, s the max sensitivity over all 2^n points, d the exact real degree
+  (integer Moebius transform). combined_score = (log s / log d) / log_3 6; 1.0 is the best known (Kushilevitz''s 6-bit function,
+  s = 6, d = 3, and its powers); above 1 is a new lower bound. Degree is multiplicative under composition and sensitivity
+  multiplies at a fully sensitive point, so one good base f is enough. Known: degree 4 cannot beat the bar (s <= 9); a
+  22-bit function of degree 7 has s = 22 (not enough). Bars: s = 14 at d = 5, s = 19 at d = 6, s = 24 at d = 7. Build new
+  structure, not copies: outer functions whose inputs carry different degree weights, gadgets beyond Kushilevitz, functions
+  constant on the Hamming-weight classes of blocks (the degree then follows from a small polynomial in the block weights),
+  f(0) = 0 with f(e_i) = 1 for all i and degree forced down by cancellations. b = sciel.task.asset(''boolean'') has degree,
+  sensitivity, sensitivities, sensitivity_at, full_sensitivity_points, moebius, score, from_weights, from_block_weights,
+  compose, shift, negate, nae, make, load. Scoring takes under 2 s at n = 24. Call sciel.task.keep(best) on every
+  improvement and return by 0.8 of SCIEL_STAGE_SECONDS.'
+research_metric:
+  kind: validity_gated_ratio
+  score_units: dimensionless
+  numerator_case: lower_bound
+  numerator_units: log_sensitivity_over_log_degree
+  denominator: 1.6309297535714575
+  validity_case: validity
+  valid_value: 1.0
+  invalid_score: 0.0
+  invalid_numerator_value: 0.0
+  invalid_numerator_semantics: penalty_sentinel_not_physical_measurement
+output_identity:
+  schema: sciel-output-identity-adapter/1
+  adapter: canonical-json/1
+  artifact: full_output
+  input_scope: task_fixed
+  seed_scope: unpaired
+case_metrics:
+- lower_bound
+- exponent
+- n
+- degree
+- sensitivity
+- beats_record
+- fully_sensitive
+- validity
+- b_dispersion
+- b_boundary_frac
+- b_contact
+- b_offset
+- b_concentration
+- b_structure
+tiers:
+- smoke
+- full
+- confirm
+resources: cpu
+stochastic: true
+confirm_n: 3
+smoke_timeout: 120.0
+full_timeout: 300.0
+confirm_timeout: 900.0
+license: Constant 37a of Tao's optimization constants (teorth/optimizationproblems); Nisan-Szegedy degree, Kushilevitz's function
+  via Hatami, Kulkarni and Pankratov (2011) as the reference value only; evaluator written for SCiEL
+paradigms:
+- 'a CONSTRUCTIVE approach: outer functions on inputs of different degree weights fed with small gadgets on disjoint blocks,
+  aiming at full sensitivity at the origin with (n, d) = (14, 5), (19, 6) or (24, 7)'
+- 'an OPTIMIZATION approach: functions constant on Hamming-weight classes of a few blocks, choosing the value grid so that the
+  top-degree terms of the block-weight polynomial cancel while f(0) = 0 and f(e_i) = 1'
+- 'an EXHAUSTIVE approach: SAT or integer-programming search over symmetrised value grids for fixed (n, d), checked exactly by
+  the Moebius degree'

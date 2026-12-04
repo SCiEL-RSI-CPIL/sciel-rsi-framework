@@ -47,8 +47,8 @@ class CodeEmbedder:
         try:
             self._remote(["def probe():\n    return 0\n"])
         except (urllib.error.URLError, OSError) as exc:
-            raise RuntimeError(f"the code-embedding server at {self.api_base} is not reachable ({exc}); start it, "
-                               "or set swm.embedding_api_base: null to use local hashed embeddings") from None
+            _log.warning("The code-embedding server at %s is not reachable (%s); sources stay unembedded until it "
+                         "answers.", self.api_base, exc)
 
     def _remote(self, codes: list) -> list:
         body = json.dumps({"input": [c[:MAX_CHARS] for c in codes], "model": self.model}).encode()

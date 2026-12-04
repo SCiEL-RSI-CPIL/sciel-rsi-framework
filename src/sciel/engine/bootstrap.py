@@ -204,21 +204,25 @@ class EngineBootstrap:
             if p.origin == 'seed' and p.parent_id is None and p.code == initial), None)
         if baseline is None:
             raise ValueError('dynamic island fallback requires a retained initial baseline')
+        return self._copy_program(idx, baseline, required=True)
+
+    def _copy_program(self, idx: int, source, *, required: bool = False):
+        """Place a copy of a measured program on an island; copying is not a new evaluation."""
         from .research_artifacts import evaluation_id_for_program
         from .evaluation_timing import for_program
-        evaluation_id = evaluation_id_for_program(self, baseline)
-        if self.candidate_novelty is not None and evaluation_id is None:
+        evaluation_id = evaluation_id_for_program(self, source)
+        if required and self.candidate_novelty is not None and evaluation_id is None:
             raise ValueError('dynamic island baseline lacks its exact evaluation identity')
-        timing = for_program(self, baseline)
-        copied = self.db.add(baseline.code, baseline.score, deepcopy(baseline.cases), idx,
-            origin='migrant', parent_id=baseline.id, card=baseline.card,
-            sig_hash=baseline.sig_hash)
+        timing = for_program(self, source)
+        copied = self.db.add(source.code, source.score, deepcopy(source.cases), idx,
+            origin='migrant', parent_id=source.id, card=source.card,
+            sig_hash=source.sig_hash)
         self._bind_novelty_program(copied, evaluation_id=evaluation_id)
-        self.observed_changes.bind_alias(copied, baseline)
+        self.observed_changes.bind_alias(copied, source)
         if timing is not None:
             self.evaluation_timings[copied.id] = timing
             self.eval_times[copied.id] = timing['mean_evaluation_stage_wall_seconds_per_reported_trial']
-        return copied, baseline, evaluation_id
+        return copied, source, evaluation_id
 
     def _maybe_spawn_island(self) -> None:
         """Dynamic niches: when the population best has not improved for

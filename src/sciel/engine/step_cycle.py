@@ -181,6 +181,14 @@ class EngineStepCycle:
                 strategy.status = "culture"
             self.log.decision(policy="programme", action="graduate" if "graduated" in event else "stage",
                               iteration_no=self.iteration_no, **event)
+        if (child_id is not None and plan.get('op') == 'full_rewrite' and plan.get('snap') is not None
+                and not (plan.get('decision_context') or {}).get('programme')):
+            snap = plan['snap']
+            for programme in self.incubator.open_construction(self, self.db._all[child_id], snap.parent_code,
+                                                              snap.parent_score):
+                self.log.decision(policy="programme", action="open", iteration_no=self.iteration_no,
+                                  programme=programme.id, kind=programme.kind, island=programme.island,
+                                  seed=programme.seed)
         for programme in self.incubator.open_next(self):
             self.log.decision(policy="programme", action="open", iteration_no=self.iteration_no,
                               programme=programme.id, kind=programme.kind, island=programme.island,

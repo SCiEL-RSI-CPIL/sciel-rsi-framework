@@ -5,9 +5,15 @@ Both programmes start from scratch (no champion code, no inspirations) and then 
 take no part in successive-halving cuts or migration. After K steps the strategy programme is compared with its
 control (W = 1 if its best is higher); a winner continues to K2 steps and graduates when its best ranks in the upper
 half of the scheduled islands. W feeds an e-process about the theorist as a source of approaches.
+
+A new construction from an ordinary rewrite that loses to its parent gets a programme of its own: its island starts
+from that program, refines only its lineage for K steps and graduates on the same bar, so a design is judged after it
+has been tuned rather than against a polished incumbent on its first try.
 """
 
 from __future__ import annotations
+
+import difflib
 
 import random
 from dataclasses import asdict, dataclass
@@ -21,6 +27,8 @@ from .types import Snapshot
 K = 10
 K2 = 30
 SHARE = 0.1
+CONSTRUCTION_SHARE = 0.25
+NEW_DESIGN = 0.6
 QUEUE = 2
 ALPHA = 0.05
 STRATEGY_BRIEF = ("\nRESEARCH PROGRAMME: design a new program for this task built on this approach, from scratch; "
@@ -48,6 +56,7 @@ class Programme:
     status: str = "open"
     opened: int = 0
     text: str = ""
+    seed: str = ""
 
 
 class Incubator:
@@ -59,7 +68,7 @@ class Incubator:
         self.queue: list[dict] = []
 
     def free(self) -> bool:
-        return not any(p.status == "open" for p in self.programmes)
+        return not any(p.status == "open" and p.kind != "construction" for p in self.programmes)
 
     def holds(self, island: int) -> bool:
         return any(p.island == island and p.status != "promoted" for p in self.programmes)
@@ -93,6 +102,26 @@ class Incubator:
             opened.append(programme)
         return opened
 
+    def open_construction(self, engine, child, parent_code: str, parent_score: float) -> list[Programme]:
+        """Give a valid new design that lost to its parent K protected refinement steps, one design at a time."""
+        remaining = (engine.budget - engine.B_evals) if engine.budget is not None else 10 ** 6
+        if (remaining < 2 * K or not child.card or not 0 < child.score < parent_score
+                or any(p.kind == "construction" and p.status == "open" for p in self.programmes)
+                or any(p.seed == child.id for p in self.programmes)
+                or difflib.SequenceMatcher(None, parent_code, child.code).ratio() >= NEW_DESIGN):
+            return []
+        island = engine._setup_island(register=False)
+        anchor, _, _ = engine._copy_baseline(island)
+        try:
+            engine._copy_program(island, child, required=True)
+        except ValueError:
+            return []
+        programme = Programme(id=len(self.programmes), pair=-1, kind="construction", strategy="", brief=REFINE_BRIEF,
+                              island=island, anchor=anchor.id, opened=engine.iteration_no, text=child.card,
+                              seed=child.id)
+        self.programmes.append(programme)
+        return [programme]
+
     def open_next(self, engine) -> list[Programme]:
         if not self.free() or not self.queue:
             return []
@@ -102,14 +131,17 @@ class Incubator:
     def next_island(self, engine, busy=()) -> int | None:
         """The open programme with the fewest steps, while open programmes stay within their share of the steps
         taken since they opened."""
-        open_ = [p for p in self.programmes if p.status == "open"]
-        if not open_:
-            return None
-        since = min(p.opened for p in open_)
-        if sum(p.steps for p in open_) > SHARE * (engine.iteration_no - since) + 1:
-            return None
-        open_ = [p for p in open_ if p.island not in busy and p.steps < (K if p.stage == 1 else K2)]
-        return min(open_, key=lambda p: (p.steps, p.id)).island if open_ else None
+        for share, kinds in ((SHARE, ("strategy", "control")), (CONSTRUCTION_SHARE, ("construction",))):
+            open_ = [p for p in self.programmes if p.status == "open" and p.kind in kinds]
+            if not open_:
+                continue
+            since = min(p.opened for p in open_)
+            if sum(p.steps for p in open_) > share * (engine.iteration_no - since) + 1:
+                continue
+            open_ = [p for p in open_ if p.island not in busy and p.steps < (K if p.stage == 1 else K2)]
+            if open_:
+                return min(open_, key=lambda p: (p.steps, p.id)).island
+        return None
 
     def _lineage(self, engine, programme: Programme) -> list:
         return [p for p in engine.db.islands[programme.island].programs.values() if p.id != programme.anchor]
@@ -153,6 +185,8 @@ class Incubator:
         programme.steps += 1
         lineage = self._lineage(engine, programme)
         programme.best = max((p.score for p in lineage), default=None)
+        if programme.kind == "construction":
+            return [self._settle(engine, programme)] if programme.steps >= K else []
         pair = [p for p in self.programmes if p.pair == programme.pair]
         strategy = next(p for p in pair if p.kind == "strategy")
         control = next(p for p in pair if p.kind == "control")
@@ -171,16 +205,20 @@ class Incubator:
             events.append({"pair": programme.pair, "strategy": strategy.strategy, "won": won,
                            "strategy_best": s, "control_best": c, **self.evidence()})
         if strategy.stage == 2 and strategy.status == "open" and strategy.steps >= K2:
-            scheduled = sorted((engine.db.island_best(i) for i in engine.schedule.survivors), reverse=True)
-            bar = scheduled[(len(scheduled) - 1) // 2] if scheduled else -np.inf
-            graduated = strategy.best is not None and strategy.best >= bar
-            strategy.status = "promoted" if graduated else "closed"
-            if graduated:
-                engine.schedule.register_island(strategy.island)
-                engine.schedule.dispatched[strategy.island] = min(engine.schedule.dispatched.values(), default=0)
-            events.append({"pair": programme.pair, "strategy": strategy.strategy, "graduated": graduated,
-                           "strategy_best": strategy.best, "bar": bar})
+            events.append(self._settle(engine, strategy))
         return events
+
+    def _settle(self, engine, programme: Programme) -> dict:
+        """Graduate a programme whose best ranks in the upper half of the scheduled islands; close it otherwise."""
+        scheduled = sorted((engine.db.island_best(i) for i in engine.schedule.survivors), reverse=True)
+        bar = scheduled[(len(scheduled) - 1) // 2] if scheduled else -np.inf
+        graduated = programme.best is not None and programme.best >= bar
+        programme.status = "promoted" if graduated else "closed"
+        if graduated:
+            engine.schedule.register_island(programme.island)
+            engine.schedule.dispatched[programme.island] = min(engine.schedule.dispatched.values(), default=0)
+        return {"pair": programme.pair, "strategy": programme.strategy, "kind": programme.kind,
+                "seed": programme.seed, "graduated": graduated, "strategy_best": programme.best, "bar": bar}
 
     def evidence(self) -> dict:
         """Mixture-of-bets e-process on 2W-1: is a theorist programme more likely than its control to end higher?"""

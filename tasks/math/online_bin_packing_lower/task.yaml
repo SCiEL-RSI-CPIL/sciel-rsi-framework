@@ -1,0 +1,67 @@
+suite: math
+name: online_bin_packing_lower
+origin: math
+primary_metric: combined_score
+task_prompt: 'Implement adversary() returning {"levels": m, "root": node}, an adversary for online bin packing (Tao''s
+  constant 94a from below). A node is a batch {"name", "size", "count", "split", "cuts", "children"}: the input may stop
+  after any batch, else goes on with one child chosen on seeing the packing. size: ''p/q'' or {"r": ''p/q'', "e": [c1..cm],
+  "g": {split: c}, "L": {split: c}} = r + sum c_i e_i (fixed infinitesimals e1 >> e2 >> ...) + c gamma_v + c Lambda_v of
+  a split ancestor v. A split batch is adaptive: items opening a bin get offset >= Lambda_v, others offset in (0, gamma_v],
+  Lambda_v >> gamma_v, both below every e_i. count: ''p/q'' per N, or {"c": ''p/q'', "n": {split: k}} adding k times the
+  bins that split opened; the root count is constant. cuts split the analysis at values of a split''s bin count (64 pieces
+  max). Limits: 40 nodes, 14 deep, sizes >= 1/4000, m <= 6. R is the least ratio a fractional online packing keeps at
+  every stop (OPT by exact packings affine in split counts), certified by an exact rational dual with every bin plan
+  priced by exact DP. combined_score = R / 1.5427809064729, Balogh-Bekesi-Dosa-Epstein-Levin 2021; above 1 is a record.
+  obp = asset(''obp''): bound(adv) fast float, certify(adv) exact, Tree(adv) validates, chain(pairs), yao() (the start,
+  3/2), patterns(sizes), opt(adv, stop), dump. Go past fixed chains: new size sets, more batches, branching on the packing,
+  adaptive splits whose later items fit small items but not large ones, counts tied to split counts. Call
+  sciel.task.keep(best) on every improvement and return by 0.8 of SCIEL_STAGE_SECONDS.'
+research_metric:
+  kind: validity_gated_ratio
+  score_units: dimensionless
+  numerator_case: lower_bound
+  numerator_units: competitive_ratio
+  denominator: 1.5427809064729
+  validity_case: validity
+  valid_value: 1.0
+  invalid_score: 0.0
+  invalid_numerator_value: 0.0
+  invalid_numerator_semantics: penalty_sentinel_not_physical_measurement
+output_identity:
+  schema: sciel-output-identity-adapter/1
+  adapter: canonical-json/1
+  artifact: full_output
+  input_scope: task_fixed
+  seed_scope: unpaired
+case_metrics:
+- lower_bound
+- lp_estimate
+- validity
+- nodes
+- splits
+- pieces
+- depth
+- b_dispersion
+- b_boundary_frac
+- b_contact
+- b_offset
+- b_concentration
+- b_structure
+tiers:
+- smoke
+- full
+- confirm
+resources: cpu
+stochastic: true
+confirm_n: 3
+smoke_timeout: 600.0
+full_timeout: 1200.0
+confirm_timeout: 3600.0
+license: Constant 94a of Tao's optimization constants (teorth/optimizationproblems); LP lower-bound method of A. van Vliet
+  (IPL 1992) and adaptive batches of Balogh, Bekesi, Dosa, Epstein and Levin (Algorithmica 2021); evaluator written for
+  SCiEL
+paradigms:
+- 'a CONSTRUCTIVE approach: new item size sets and longer chains, scored fast with obp.bound and certified at the end'
+- 'a BRANCHING approach: trees whose continuation depends on the packing, with adaptive split batches and later items
+  sized against gamma so they fit small items but not large ones'
+- 'an OPTIMIZATION approach: tune counts, infinitesimal offsets and cuts of a fixed tree shape against obp.bound'

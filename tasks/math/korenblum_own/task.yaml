@@ -1,0 +1,66 @@
+suite: math
+name: korenblum_own
+origin: math
+primary_metric: combined_score
+task_prompt: >-
+  Implement korenblum_pair() returning (c, f, g), or a ladder {"members": [(c, f, g), ...]} of 1..4 pairs: 0 < c < 1,
+  f, g real polynomials of degree <= 400 as coefficient lists, constant first (ints, binary64, Fractions, 'p/q').
+  Tao's constant 68: a pair with ||f||^2 > ||g||^2 in A^2 (||p||^2 = sum p_n^2/(n+1)) and |f| <= |g| on c < |z| < 1
+  proves Korenblum's kappa < c. Certified exactly: norms in rationals, |g|^2 - |f|^2 >= 0 on |z| = c and |z| = 1,
+  no zeros of g on c <= |z| <= 1 (winding numbers); keep ~1e-10 margin in c. Each member is a full proof; the
+  smallest c scores. combined_score = 0.67789942295 / c: Wang 2008 (table bar 0.6778994) caps at
+  0.6778994229535; his pair cannot pass 1, a table record needs c < 0.6778994. Seed: our f = 1, g = 1.4142 z, c
+  0.7071, plus Blaschke products. Seek new structure: g with many zeros inside |z| < c times an outer factor, f a
+  free polynomial; products of Blaschke-type factors at several exponents; ladders in the number of zeros.
+  shapes = sciel.task.asset('shapes'): multiply, exact_multiply (keeps |f| = |g| on |z| = 1 exact), power, spread, from_zeros, blaschke(zeros, n), series_inverse,
+  gram, best_weight(num, den, k), scaled, certified(f, g), simple(). bergman = asset('bergman'): norm2, gap,
+  slack, ratio_max, modulus_bounds, smallest_c(f, g), check(c, f, g) as scored, load(output). Call
+  sciel.task.keep(best) on every improvement and return by 0.8 of SCIEL_STAGE_SECONDS.
+research_metric:
+  kind: validity_gated_ratio
+  score_units: dimensionless
+  numerator_case: inverse_bound
+  numerator_units: reciprocal_upper_bound
+  denominator: 1.4751450822134085
+  validity_case: validity
+  valid_value: 1.0
+  invalid_score: 0.0
+  invalid_numerator_value: 0.0
+  invalid_numerator_semantics: penalty_sentinel_not_physical_measurement
+output_identity:
+  schema: sciel-output-identity-adapter/1
+  adapter: canonical-json/1
+  artifact: full_output
+  input_scope: task_fixed
+  seed_scope: unpaired
+case_metrics:
+  - upper_bound
+  - inverse_bound
+  - degree
+  - norm_gap
+  - zeros_inside
+  - members
+  - trend
+  - beats_table
+  - validity
+  - b_dispersion
+  - b_boundary_frac
+  - b_contact
+  - b_offset
+  - b_concentration
+  - b_structure
+tiers:
+  - smoke
+  - full
+  - confirm
+resources: cpu
+stochastic: true
+confirm_n: 3
+smoke_timeout: 300.0
+full_timeout: 600.0
+confirm_timeout: 1800.0
+license: "Constant 68 of Tao's optimization problems (Korenblum's maximum principle); bar of C. Wang (IEOT 61, 2008); our own construction; evaluator written for SCiEL"
+paradigms:
+  - "a CONSTRUCTIVE approach: g = (many zeros inside |z| < c) times an outer factor, f a free polynomial, the weight solved as a generalized eigenproblem on Bergman Gram matrices"
+  - "a PRODUCT approach: ratios f/g built from several Blaschke-type factors (z^n - w)/(1 - conj(w) z^n) at different exponents, then scaled to the norm threshold"
+  - "a LADDER approach: grow the number of zeros of g step by step and read how c falls with it, returning a ladder of certified pairs"

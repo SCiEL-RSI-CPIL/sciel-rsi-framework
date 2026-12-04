@@ -1,0 +1,70 @@
+suite: math
+name: sidon_45_family
+origin: math
+primary_metric: combined_score
+task_prompt: 'Implement candidate() returning {"members": [S_1, ...]}: 1 to 8 sets of at most 200 distinct integers, a ladder
+  of one family, or a single set. Each must be a (4,5)-set: any four elements give at least 5 distinct differences. h(S) =
+  largest Sidon subset, computed exactly. Tao''s constant 5b (Erdos #757): C_5b <= h(S)/|S|; minimize the family ratio. Law
+  of growth: with >= 4 members, sizes increasing, h/|S| not increasing, largest >= 3x smallest, each member holding an affine
+  copy of the one before and the points (|S|, h) exactly collinear, the ratio is the slope (the limit of a self-similar
+  family), but never under 9001/17000, under last ratio minus the drop the ladder shows, or above the largest member''s
+  ratio; otherwise the largest member''s h/|S|. combined_score = (5/9) / family_ratio; 5/9 is the record family S_(k+1) =
+  O u phi(S_k), 11 + 9k points, h = 7 + 5k; above 1 is new. Search base sets with substitution rules: several affine
+  images, different multipliers (rational allowed, scale to integers), shared glue points where O meets the images, so
+  each step adds points with few Sidon survivors. A limit claim then needs an induction proof (we write it). sidon =
+  asset(''sidon'') has check_45, is_45_set, largest_sidon (size, witness), ratio, relations, affine, substitute, family(base,
+  maps, start, steps), affine_copy, is_sidon, load. The seed: base {0,1,2}, map 6x+5, slope 2/3 (0.833). Call
+  sciel.task.keep(best) on every improvement and return by 0.8 of SCIEL_STAGE_SECONDS.'
+research_metric:
+  kind: validity_gated_ratio
+  score_units: dimensionless
+  numerator_case: inverse_ratio
+  numerator_units: reciprocal_sidon_share
+  denominator: 1.8
+  validity_case: validity
+  valid_value: 1.0
+  invalid_score: 0.0
+  invalid_numerator_value: 0.0
+  invalid_numerator_semantics: penalty_sentinel_not_physical_measurement
+output_identity:
+  schema: sciel-output-identity-adapter/1
+  adapter: canonical-json/1
+  artifact: full_output
+  input_scope: task_fixed
+  seed_scope: unpaired
+case_metrics:
+- family_ratio
+- inverse_ratio
+- ratio
+- slope
+- law
+- members
+- largest_size
+- sidon_size
+- progressions
+- validity
+- b_dispersion
+- b_boundary_frac
+- b_contact
+- b_offset
+- b_concentration
+- b_structure
+tiers:
+- smoke
+- full
+- confirm
+resources: cpu
+stochastic: true
+confirm_n: 3
+smoke_timeout: 300.0
+full_timeout: 900.0
+confirm_timeout: 2700.0
+license: Constant 5b of Tao's optimization constants (teorth/optimizationproblems), Erdos problem 757; (4,5)-sets of
+  Gyarfas and Lehel; reduction to 3-term progressions after Ma and Tang; evaluator written for SCiEL
+paradigms:
+- 'a CONSTRUCTIVE approach: our own base set and substitution rule S_(k+1) = B u phi_1(S_k) u phi_2(S_k), with glue
+  points shared between B and the images'
+- 'an OPTIMIZATION approach: search the base set and the multipliers and offsets of the maps exactly on the slope of
+  h against |S| over a ladder of iterates'
+- 'a GLOBAL-STOCHASTIC approach: grow (4,5)-sets point by point toward many 3-term progressions and extract self-similar
+  rules from the best small sets'
